@@ -30,6 +30,7 @@ import {
   GtfsRealtimeDecodeError,
 } from './gtfsRealtime.js';
 import { NETWORK } from '../network.js';
+import { recordBadAnswer, recordGoodAnswer } from './http.js';
 
 const logger = createLogger({ name: 'lines' });
 
@@ -177,9 +178,39 @@ export function readAlertsFeed(buffer) {
 }
 
 /**
- * The last status read, never read again under FEED_REBUILD_MS (the operator
- * rebuilds the file every 30 s; the line poll and the test button share it).
- * @type {{ key: string, mono: number, status: object } | null}
+ * How long a read of the alerts (or its failure) answers for: the operator
+ * rebuilds the file every 30 s, and the line poll set to 30 s comes back
+ * after 27 s at the soonest (`dueForRead`, a tenth of tolerance) and a few
+ * hundred ms late at the latest. Under 30 s, so that poll reads every time
+ * rather than every other time; well above half, so the test button and the
+ * poll share a read.
+ */
+export const LINE_READ_SHARED_MS = FEED_REBUILD_MS - 5_000;
+
+/** A header this far ahead of our clock is not a time of the feed. */
+export const FUTURE_FEED_SECONDS = 5 * 60;
+
+/**
+ * The alerts file decoded; one that cannot be (a page in 200, nothing) pauses
+ * the file like an error answer, growing.
+ * @param {Uint8Array} buffer
+ */
+function readAlerts(buffer) {
+  const url = NETWORK.realtime.alertsUrl;
+  try {
+    const feed = readAlertsFeed(buffer);
+    recordGoodAnswer(url);
+    return feed;
+  } catch (err) {
+    recordBadAnswer(url);
+    throw err;
+  }
+}
+
+/**
+ * The last status read, or the last failure, shared for LINE_READ_SHARED_MS
+ * (monotonic) by the line poll and the test button.
+ * @type {{ key: string, mono: number, status?: object, err?: Error } | null}
  */
 let lastRead = null;
 
@@ -198,12 +229,19 @@ linkRealtimeCache(clearLineStatusCache);
  */
 export async function fetchLineStatus(config, { now = Date.now(), mono = performance.now() } = {}) {
   const key = `${config.api_key}\u0000${config.api_secret}\u0000${config.language}`;
-  if (lastRead && lastRead.key === key && mono - lastRead.mono < FEED_REBUILD_MS) {
+  const age = lastRead ? mono - lastRead.mono : NaN;
+  if (lastRead && lastRead.key === key && age >= 0 && age < LINE_READ_SHARED_MS) {
+    if (lastRead.err) throw lastRead.err;
     return lastRead.status;
   }
-  const status = await readLineStatus(config, now);
-  lastRead = { key, mono, status };
-  return status;
+  try {
+    const status = await readLineStatus(config, now);
+    lastRead = { key, mono, status };
+    return status;
+  } catch (err) {
+    lastRead = { key, mono, err };
+    throw err;
+  }
 }
 
 /**
@@ -216,10 +254,16 @@ async function readLineStatus(config, now) {
   const { lineAlerts } = NETWORK.realtime;
   const feed = lineAlerts
     ? lineAlerts.parse(await readJson(config, lineAlerts.url, 'Alerts'))
-    : readAlertsFeed(await readFeed(config, NETWORK.realtime.alertsUrl, 'Alerts'));
+    : readAlerts(await readFeed(config, NETWORK.realtime.alertsUrl, 'Alerts'));
   // A feed whose header is old says nothing about now: an alert removed
   // since, or one added, would not show. Every line is unknown, never normal.
   const nowSeconds = Math.floor(now / 1000);
+  if (!lineAlerts && feed.timestamp - nowSeconds > FUTURE_FEED_SECONDS) {
+    logger.warn(
+      `The ${NETWORK.operator} alerts feed is dated in the future: the line status is unknown.`,
+    );
+    return { timestamp: feed.timestamp, lines: unknownLines() };
+  }
   if (!lineAlerts && nowSeconds - feed.timestamp > STALE_FEED_SECONDS) {
     logger.warn(
       `The ${NETWORK.operator} alerts feed is ${Math.round((nowSeconds - feed.timestamp) / 60)} ` +

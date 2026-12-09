@@ -22,7 +22,13 @@ import {
   FEED_REBUILD_MS,
 } from '../src/api/realtime.js';
 import { GtfsRealtimeDecodeError } from '../src/api/gtfsRealtime.js';
-import { keyGuardState, quotaBudget, reserveDownload } from '../src/api/keyGuard.js';
+import {
+  keyGuardState,
+  quotaBudget,
+  reserveDownload,
+  setKeyGuardClock,
+} from '../src/api/keyGuard.js';
+import { clearPauses, setHttpClock } from '../src/api/http.js';
 import { NETWORK } from '../src/network.js';
 import { encodeFeed } from './helpers/gtfsRealtimeEncoder.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
@@ -196,16 +202,17 @@ test('a feed served cut short or empty: the last good read stands in a while', a
     2,
   );
 
-  // Too old to stand in: the failure shows.
+  // Too old to stand in: the failure shows (the file is paused by now).
   await assert.rejects(
     fetchDepartures(config, stop, {
       now: NOW_MS + STALE_FEED_MAX_MS + 1000,
       mono: NOW_MS + STALE_FEED_MAX_MS + 1000,
     }),
-    GtfsRealtimeDecodeError,
+    (err) => err instanceof RealtimeApiError && err.paused,
   );
   // Without a good read before, it shows at once.
   clearRealtimeCache();
+  clearPauses();
   await assert.rejects(
     fetchDepartures(config, stop, { now: NOW_MS, mono: NOW_MS }),
     GtfsRealtimeDecodeError,
@@ -233,15 +240,34 @@ test('a trip Transitous has not listed gets the only direction of its route', ()
   assert.equal(board[0].headsign, '');
 });
 
-test('a refusal of the trip file is told once, then the keys stop being sent', async () => {
+test('a refusal of the trip file is told once, then the keys stop being sent', async (t) => {
   const calls = stubFetch({ [FEED]: { status: 403, body: 'Forbidden' } });
   const [stop] = config.watched.stops;
+  // The key guard and the pauses follow the clock of the test.
+  const clock = { mono: NOW_MS, wall: NOW_MS };
+  const testClock = { monotonic: () => clock.mono, now: () => clock.wall };
+  setKeyGuardClock(testClock);
+  setHttpClock(testClock);
+  t.after(() => {
+    setKeyGuardClock();
+    setHttpClock();
+  });
   await assert.rejects(fetchDepartures(config, stop, { now: NOW_MS, mono: NOW_MS }), (err) => {
     assert.equal(err.status, 403);
     assert.equal(err.refused, false);
     assert.match(err.userMessage.fr, /essaie encore une fois/);
     return true;
   });
+  // The other stops of the cycle share the refusal: nothing more is sent.
+  for (const other of config.watched.stops) {
+    await assert.rejects(
+      fetchDepartures(config, other, { now: NOW_MS + 50, mono: NOW_MS + 50 }),
+      (err) => err.refused === false && err.status === 403,
+    );
+  }
+  assert.equal(calls.length, 1);
+  clock.mono += 60_000;
+  clock.wall += 60_000;
   await assert.rejects(
     fetchDepartures(config, stop, { now: NOW_MS + 60_000, mono: NOW_MS + 60_000 }),
     (err) => err.refused === true && err.userMessage === REFUSED_KEYS_MESSAGE,
@@ -265,16 +291,28 @@ test('a refusal of the trip file is told once, then the keys stop being sent', a
   assert.equal(realtimeErrorFor(503, 'Service Unavailable', 'x').userMessage, undefined);
 });
 
-test('a refusal of the alerts alone is not a refusal of the keys', async () => {
-  const calls = stubFetch({ 'file=alert': { status: 401, body: '<html>no</html>' } });
+test('a refusal of the alerts alone is not a refusal of the keys', async (t) => {
+  const calls = stubFetch({ 'file=alert': { status: 401, body: 'no' } });
+  const clock = { mono: 1_000, wall: NOW_MS };
+  const testClock = { monotonic: () => clock.mono, now: () => clock.wall };
+  setKeyGuardClock(testClock);
+  setHttpClock(testClock);
+  t.after(() => {
+    setKeyGuardClock();
+    setHttpClock();
+  });
   for (let i = 0; i < 3; i += 1) {
     await assert.rejects(readFeed(config, NETWORK.realtime.alertsUrl, 'Alerts'), (err) => {
       assert.equal(err.refused, false);
       assert.match(err.userMessage.en, /not read this time/);
       return true;
     });
+    // The alerts file pauses (growing), the keys are never refused.
+    clock.mono += 10 * 60 * 60_000;
+    clock.wall += 10 * 60 * 60_000;
   }
   assert.equal(calls.length, 3);
+  assert.equal(keyGuardState().refused, null);
 });
 
 test('keys missing or of the wrong shape are never sent', async () => {
@@ -437,4 +475,124 @@ test('a paused source sends nothing and takes no slot of the quota', async () =>
   );
   assert.equal(calls.length, 1);
   assert.equal(keyGuardState().sent, 1);
+});
+
+/** The key guard and the pauses on a clock of the test's own. */
+function testClocks(t, start = NOW_MS) {
+  const clock = { mono: start, wall: start };
+  const testClock = { monotonic: () => clock.mono, now: () => clock.wall };
+  setKeyGuardClock(testClock);
+  setHttpClock(testClock);
+  t.after(() => {
+    setKeyGuardClock();
+    setHttpClock();
+  });
+  return clock;
+}
+
+test('an unknown answer or a page in 200: one download per cycle for every stop, then growing pauses', async (t) => {
+  const stops = Array.from({ length: 8 }, (_, i) => ({ id: i % 2 ? '2051' : '2053', routes: [] }));
+  for (const served of [
+    { status: 404, body: 'Not Found' },
+    { status: 418, body: 'teapot' },
+    { status: 400, body: 'Bad request' },
+    { status: 302, body: '', headers: { location: 'https://elsewhere.example/' } },
+    { status: 200, body: '<html><body>Maintenance</body></html>' },
+  ]) {
+    clearRealtimeCache();
+    const calls = stubFetch({ [FEED]: served });
+    const clock = testClocks(t);
+    const sentAt = [];
+    // Twelve cycles of 61 s, eight stops each.
+    for (let cycle = 0; cycle < 12; cycle += 1) {
+      const before = calls.length;
+      for (const stop of stops) {
+        await assert.rejects(
+          fetchDepartures(config, stop, { now: clock.wall, mono: clock.mono, stops }),
+          (err) => err instanceof RealtimeApiError || err instanceof GtfsRealtimeDecodeError,
+        );
+      }
+      assert.ok(calls.length - before <= 1, `${served.status}: one download per cycle at most`);
+      if (calls.length > before) sentAt.push(clock.mono);
+      clock.mono += 61_000;
+      clock.wall += 61_000;
+    }
+    // Paused 1 min, 2, 4, 8 min...: the gaps grow, never one per stop.
+    const gaps = sentAt.slice(1).map((at, i) => at - sentAt[i]);
+    assert.ok(sentAt.length >= 3 && sentAt.length <= 5, `${served.status}: ${sentAt.length} sent`);
+    for (let i = 1; i < gaps.length; i += 1) {
+      assert.ok(gaps[i] > gaps[i - 1], `${served.status}: growing gaps ${gaps}`);
+    }
+    assert.equal(keyGuardState().refused, null);
+    // Every request is a GET of the trip file, never a redirection followed.
+    assert.ok(calls.every((call) => call.url.includes(FEED)));
+  }
+});
+
+test('a redirection is never followed: one download counted, one sent', async () => {
+  let options;
+  globalThis.fetch = async (url, init) => {
+    options = init;
+    return new Response('', { status: 301, headers: { location: 'https://x.example/' } });
+  };
+  clearPauses();
+  await assert.rejects(readFeed(config, NETWORK.realtime.tripUpdatesUrl, 'TripUpdates'));
+  assert.equal(options.redirect, 'manual');
+});
+
+test('the Retry-After of an unknown 4xx is kept', async (t) => {
+  const calls = stubFetch({
+    [FEED]: { status: 404, body: 'x', headers: { 'retry-after': '3600' } },
+  });
+  const clock = testClocks(t);
+  const [stop] = config.watched.stops;
+  await assert.rejects(fetchDepartures(config, stop, { now: clock.wall, mono: clock.mono }));
+  clock.mono += 59 * 60_000;
+  clock.wall += 59 * 60_000;
+  await assert.rejects(
+    fetchDepartures(config, stop, { now: clock.wall, mono: clock.mono }),
+    (err) => err.paused === true,
+  );
+  assert.equal(calls.length, 1);
+});
+
+test('an error body without end is cut at 64 KB, the verdict unchanged', async () => {
+  let pulled = 0;
+  globalThis.fetch = async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          pulled += 16 * 1024;
+          controller.enqueue(new Uint8Array(16 * 1024).fill(0x61));
+          if (pulled > 4 * 1024 * 1024) controller.close();
+        },
+      }),
+      { status: 401 },
+    );
+  clearPauses();
+  await assert.rejects(readFeed(config, NETWORK.realtime.tripUpdatesUrl, 'TripUpdates'), (err) => {
+    assert.equal(err.status, 401);
+    assert.match(err.message, /keys refused once/);
+    return true;
+  });
+  assert.ok(pulled <= 128 * 1024, `${pulled} bytes read`);
+});
+
+test('after a quota answer of the STO, the user is told the STO said so, not the local window', async (t) => {
+  const calls = stubFetch({ [FEED]: { status: 403, body: 'Quota exceeded' } });
+  const clock = testClocks(t);
+  const [stop] = config.watched.stops;
+  await assert.rejects(fetchDepartures(config, stop, { now: clock.wall, mono: clock.mono }));
+  clock.mono += 61_000;
+  clock.wall += 61_000;
+  await assert.rejects(
+    fetchDepartures(config, stop, { now: clock.wall, mono: clock.mono }),
+    (err) => {
+      assert.match(err.userMessage.en, /said the quota of your keys was used up/);
+      assert.doesNotMatch(err.userMessage.en, /keeps below/);
+      assert.match(err.userMessage.fr, /a indiqué que le quota/);
+      return true;
+    },
+  );
+  assert.equal(calls.length, 1);
 });

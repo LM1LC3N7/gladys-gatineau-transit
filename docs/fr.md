@@ -93,16 +93,24 @@ heures.
 
 **Clés refusées** : un premier refus du fichier des trajets (HTTP 401 ou 403)
 est signalé sur les appareils et réessayé une fois au rafraîchissement
-suivant. Un deuxième refus d'affilée arrête l'envoi de cette paire de clés :
+suivant. Un deuxième refus d'affilée, au moins une minute plus tard et avec
+une autre empreinte (deux rafraîchissements, jamais deux arrêts du même
+rafraîchissement ni deux clics du bouton de test), arrête l'envoi de cette paire de clés :
 la ligne d'état le dit, et plus rien n'est envoyé avec elles, même par le
 bouton de test, jusqu'à ce que vous enregistriez une clé corrigée (publique ou
-privée). Un refus du seul fichier des alertes n'arrête jamais les clés.
+privée). Un refus du seul fichier des alertes n'arrête jamais les clés, pas
+plus qu'une page web (page d'un pare-feu ou d'un proxy servie en 401 ou 403) :
+elle est traitée comme une erreur du serveur.
 L'intégration compare l'horloge du serveur de la STO (son en-tête `Date`) à la
 sienne : si elles diffèrent de plus de 30 secondes, l'empreinte suit
 l'horloge du serveur et le refus n'est pas compté.
 
-Quand un serveur de la STO répond par une erreur (HTTP 429, 5xx) ou ne répond
-pas, l'intégration laisse ce fichier tranquille une minute, puis 2, 4…
+Le fichier des trajets est lu une fois par rafraîchissement pour tous les
+arrêts : en cas d'échec, tous les arrêts partagent cet échec jusqu'au
+rafraîchissement suivant. Quand un serveur de la STO répond par une erreur
+(HTTP 429, 5xx, ou toute autre erreur qu'il ne décrit pas, comme 404 ou une
+redirection), par une page au lieu du fichier, ou ne répond pas,
+l'intégration laisse ce fichier tranquille une minute, puis 2, 4…
 jusqu'à 6 heures, ou plus si le serveur le demande (`Retry-After`, plafonné à
 6 heures). Cette pause survit à un redémarrage. Une lecture en échec ne change
 rien sur les appareils ; après 3 lectures en échec d'affilée (ou 5 minutes),

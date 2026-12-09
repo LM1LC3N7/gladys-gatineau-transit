@@ -24,6 +24,8 @@ import {
   readBody,
   readBodyJson,
   readBodyText,
+  recordBadAnswer,
+  recordGoodAnswer,
   request,
   SourcePausedError,
 } from './http.js';
@@ -33,7 +35,14 @@ import {
   STOP_SCHEDULE_RELATIONSHIP,
   TRIP_SCHEDULE_RELATIONSHIP,
 } from './gtfsRealtime.js';
-import { clockOffset, hashTime, isRefused, observeAnswer, reserveDownload } from './keyGuard.js';
+import {
+  clockOffset,
+  hashTime,
+  isRefused,
+  observeAnswer,
+  quotaPausedFor,
+  reserveDownload,
+} from './keyGuard.js';
 import { stopPlatformId } from '../config.js';
 import { NETWORK } from '../network.js';
 import { normalizeRoute, routeLabel, stopByCode } from './stops.js';
@@ -62,14 +71,16 @@ const KEY = NETWORK.realtime?.keyLabel ?? { en: 'API key', fr: 'clé d’API' };
 export class RealtimeApiError extends Error {
   /**
    * @param {string} message technical message, for the logs
-   * @param {{ status?: number, refused?: boolean,
+   * @param {{ status?: number, refused?: boolean, paused?: boolean,
    *   userMessage?: { en: string, fr: string } }} [details]
+   *   `paused`: nothing was sent, the file is paused after failures
    */
-  constructor(message, { status, refused = false, userMessage } = {}) {
+  constructor(message, { status, refused = false, paused = false, userMessage } = {}) {
     super(message);
     this.name = 'RealtimeApiError';
     this.status = status;
     this.refused = refused;
+    this.paused = paused;
     this.userMessage = userMessage;
   }
 }
@@ -223,6 +234,17 @@ async function get(config, url, feed, accept) {
   // A paused source sends nothing: it must not take a slot of the quota.
   const paused = pausedFor(url);
   if (paused > 0) throw pausedError(feed, new SourcePausedError(new URL(url).host, paused));
+  const stoPauseMs = quotaPausedFor();
+  if (stoPauseMs > 0) {
+    // The STO said its quota was reached: that is the cause, not our window.
+    const minutes = Math.max(1, Math.ceil(stoPauseMs / 60_000));
+    throw new RealtimeApiError(`${NETWORK.operator} ${feed} feed: quota pause`, {
+      userMessage: {
+        en: `${NETWORK.operator} said the quota of your keys was used up: nothing is sent for now, next try in ${minutes} min. Raise the refresh intervals.`,
+        fr: `La ${NETWORK.operator} a indiqué que le quota de vos clés était épuisé : rien n’est envoyé pour l’instant, prochain essai dans ${minutes} min. Augmentez les intervalles de rafraîchissement.`,
+      },
+    });
+  }
   const waitMs = reserveDownload();
   if (waitMs > 0) {
     const minutes = Math.max(1, Math.ceil(waitMs / 60_000));
@@ -240,6 +262,8 @@ async function get(config, url, feed, accept) {
   try {
     response = await request(authorized.url, {
       headers: { ...authorized.headers, Accept: accept },
+      // A redirection followed would be a second download, never counted.
+      redirect: 'manual',
     });
   } catch (err) {
     if (err instanceof SourcePausedError) throw pausedError(feed, err);
@@ -258,8 +282,21 @@ async function get(config, url, feed, accept) {
     primary: url === NETWORK.realtime.tripUpdatesUrl,
     sentAt: sentAt - clockOffset(),
     body,
+    contentType: response.headers.get('content-type') ?? '',
+    hashAt: sentAt,
   });
-  if (!response.ok) throw realtimeErrorFor(response.status, body, feed, verdict);
+  // An answer nobody describes (404, 418, a 3xx, a firewall's page) pauses
+  // the file, growing: the next refresh must not send it again at once. A
+  // 429 and a 5xx are paused by `request` already, a quota by the key guard;
+  // a refusal of the keys is tried again at the next refresh, once.
+  if (!response.ok && verdict === 'other' && response.status !== 429 && response.status < 500) {
+    recordBadAnswer(url, response);
+  }
+  if (!response.ok) {
+    const err = realtimeErrorFor(response.status, body, feed, verdict);
+    err.verdict = verdict;
+    throw err;
+  }
   return response;
 }
 
@@ -267,6 +304,7 @@ async function get(config, url, feed, accept) {
 function pausedError(feed, err) {
   const minutes = Math.max(1, Math.ceil(err.retryInMs / 60_000));
   return new RealtimeApiError(`${NETWORK.operator} ${feed} feed: ${err.message}`, {
+    paused: true,
     userMessage: {
       en: `${NETWORK.operator} did not answer well lately: next try in ${minutes} min.`,
       fr: `La ${NETWORK.operator} a mal répondu ces derniers temps : prochain essai dans ${minutes} min.`,
@@ -361,6 +399,16 @@ export function redact(text, config, signedUrl) {
 let feedCache = null;
 /** @type {{ key: string, promise: Promise<object> } | null} */
 let feedInFlight = null;
+/**
+ * The last failed read of the feed, given to every stop until the next
+ * refresh: a feed failing must cost one download per refresh interval, never
+ * one per stop. Keyed by the keys only: the file is the same whatever the
+ * stops decoded.
+ * @type {{ key: string, mono: number, err: Error, standIn: object | null } | null}
+ */
+let feedFailure = null;
+/** The verdicts of the key guard a failure keeps its own message for. */
+const KEY_VERDICTS = new Set(['refused-once', 'refused', 'clock', 'quota']);
 let staleFeedReported = false;
 let missingRouteReported = false;
 
@@ -409,6 +457,7 @@ export function clearRealtimeCache() {
   stopFeeds.clear();
   feedCache = null;
   feedInFlight = null;
+  feedFailure = null;
   staleFeedReported = false;
   missingRouteReported = false;
   polledStops = [];
@@ -439,11 +488,21 @@ export const STALE_FEED_MAX_MS = 5 * 60_000;
  */
 async function readTripUpdates(config, stops) {
   const stopIds = watchedStopIds(stops);
-  const buffer = await readFeed(config, NETWORK.realtime.tripUpdatesUrl, 'TripUpdates');
-  // An empty body decodes as a feed without any trip: every board would go
-  // blank.
-  if (buffer.length === 0) throw new GtfsRealtimeDecodeError('empty feed');
-  const decoded = decodeTripUpdates(buffer, stopIds);
+  const url = NETWORK.realtime.tripUpdatesUrl;
+  const buffer = await readFeed(config, url, 'TripUpdates');
+  let decoded;
+  try {
+    // An empty body decodes as a feed without any trip: every board would go
+    // blank.
+    if (buffer.length === 0) throw new GtfsRealtimeDecodeError('empty feed');
+    decoded = decodeTripUpdates(buffer, stopIds);
+  } catch (err) {
+    // A 2xx that is not the feed (an HTML maintenance page, nothing) pauses
+    // the file like an error answer.
+    recordBadAnswer(url);
+    throw err;
+  }
+  recordGoodAnswer(url);
   logger.debug(
     `TripUpdates: ${buffer.length} bytes, ${decoded.stopTimes.length} stop time(s) ` +
       `for ${stopIds.length} watched stop id(s)`,
@@ -483,25 +542,53 @@ export async function getTripUpdates(
   if (feedCache && feedCache.key === key && mono - feedCache.mono < cacheAgeMs) {
     return feedCache;
   }
-  if (!fresh && feedInFlight && feedInFlight.key === key) {
+  const failureKey = `${config.api_key}\u0000${config.api_secret}`;
+  // A read that failed within the same interval is the answer for every
+  // stop (and for the test button, under the rebuild period): the age is
+  // monotonic, a negative one is stale.
+  if (
+    feedFailure &&
+    feedFailure.key === failureKey &&
+    mono - feedFailure.mono >= 0 &&
+    mono - feedFailure.mono < cacheAgeMs
+  ) {
+    const standIn = feedFailure.standIn;
+    if (standIn && standIn.key === key && mono - standIn.mono < STALE_FEED_MAX_MS) return standIn;
+    // The file paused since: when the next try is says more than the
+    // failure itself, unless the keys or the quota are the cause.
+    const pausedMs = pausedFor(NETWORK.realtime.tripUpdatesUrl);
+    if (pausedMs > 0 && !KEY_VERDICTS.has(feedFailure.err.verdict)) {
+      throw pausedError(
+        'TripUpdates',
+        new SourcePausedError(new URL(NETWORK.realtime.tripUpdatesUrl).host, pausedMs),
+      );
+    }
+    throw feedFailure.err;
+  }
+  // One download at a time: a stop, a widget or the test button asking while
+  // the file is on its way share it.
+  if (feedInFlight && feedInFlight.key === key) {
     return feedInFlight.promise;
   }
   const promise = readTripUpdates(config, stops)
     .then((decoded) => {
       feedCache = { at: now, mono, key, ...decoded };
+      if (feedFailure?.key === failureKey) feedFailure = null;
       return feedCache;
     })
     .catch((err) => {
       const lastGood = feedCache?.key === key ? feedCache : null;
-      if (
-        err instanceof GtfsRealtimeDecodeError &&
-        lastGood &&
-        mono - lastGood.mono < STALE_FEED_MAX_MS
-      ) {
+      // The file paused after one served cut short is still being rewritten.
+      const rewriting =
+        err instanceof GtfsRealtimeDecodeError ||
+        (err instanceof RealtimeApiError && err.paused && Boolean(feedFailure?.standIn));
+      if (rewriting && lastGood && mono - lastGood.mono < STALE_FEED_MAX_MS) {
         // The cache keeps its age: the next poll reads the feed again.
         logger.debug(`TripUpdates: ${err.message}, the last good read stands in`);
+        feedFailure = { key: failureKey, mono, err, standIn: lastGood };
         return lastGood;
       }
+      feedFailure = { key: failureKey, mono, err, standIn: null };
       throw err;
     })
     .finally(() => {

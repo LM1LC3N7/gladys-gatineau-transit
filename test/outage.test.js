@@ -230,6 +230,8 @@ test('a stop whose feed keeps failing shows 999, no route and "no data", then re
   restoreFetch();
   stubFetch({ [TRIPS]: trips });
   clearPauses();
+  // The next cycle: the failure of the last one is not shared any more.
+  clearRealtimeCache();
   assert.equal(await poll(gladys, STOP_ID), 'ok');
   assert.equal(lastState(gladys, `${STOP_ID}:departure_1`), 2);
   assert.equal(reports, 2);

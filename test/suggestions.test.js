@@ -5,6 +5,7 @@
 
 import { keyedConfig } from './helpers/keys.js';
 import { getTripUpdates, REFUSED_KEYS_MESSAGE } from '../src/api/realtime.js';
+import { setKeyGuardClock } from '../src/api/keyGuard.js';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeGladys } from './helpers/fakeGladys.js';
@@ -163,11 +164,17 @@ test('status: without keys and without the timetable, the keys are asked for', (
   assert.equal(keyed.connected, true);
 });
 
-test('status: keys refused twice say so at once, and a new pair lifts it', async () => {
+test('status: keys refused twice say so at once, and a new pair lifts it', async (t) => {
   stubFetch({ ...routes(), 'file=trip': { status: 401, body: 'Unauthorized' } });
   const config = keyedConfig({ stops: '2051', nearby_stops: 0 });
+  // Two refusals a minute apart, on the clocks of the key guard too.
+  const clock = { mono: 1_000, wall: Date.UTC(2026, 11, 9, 12) };
+  setKeyGuardClock({ monotonic: () => clock.mono, now: () => clock.wall });
+  t.after(() => setKeyGuardClock());
   for (let i = 0; i < 2; i += 1) {
-    await assert.rejects(getTripUpdates(config, { fresh: true, mono: i * 60_000 }));
+    await assert.rejects(getTripUpdates(config, { fresh: true, mono: clock.mono }));
+    clock.mono += 61_000;
+    clock.wall += 61_000;
   }
   const status = describeStatus(createFakeGladys(), config);
   assert.equal(status.connected, false);

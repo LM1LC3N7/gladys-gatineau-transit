@@ -10,8 +10,9 @@
 //     start from zero. While that file cannot be read, a small fallback
 //     budget applies (an unreadable file is not an empty one);
 //   - a refused pair of keys is never sent again on its own: two refusals in
-//     a row of the trip file (401/403, a minute apart, server clock agreeing
-//     with ours) mark the pair refused, in memory and in /data as two 8-bit
+//     a row of the trip file (401/403 that are not an HTML page, at least a
+//     minute apart on the monotonic clock and signed with two different UTC
+//     minutes, server clock agreeing with ours) mark the pair refused, in memory and in /data as two 8-bit
 //     fingerprints with different labels and a random salt. Only a changed
 //     pair lifts it: in this run the refused pair is compared whole (in
 //     memory only), so a new pair is always tried even when its fingerprints
@@ -40,6 +41,12 @@ export const FALLBACK_BUDGET = 20;
 export const CLOCK_SKEW_MS = 30_000;
 /** Refusals of the trip file in a row that mark a pair of keys refused. */
 export const REFUSALS_TO_STOP = 2;
+/**
+ * The least time between two refusals that count: the hash changes with the
+ * UTC minute, so a second refusal within the same minute (a second stop, a
+ * second click of the test button) proves nothing more than the first.
+ */
+export const REFUSAL_SPACING_MS = 60_000;
 /** The longest file read: a window of timestamps and two fingerprints. */
 const MAX_FILE_BYTES = 64 * 1024;
 
@@ -70,7 +77,11 @@ let salt = randomBytes(16).toString('hex');
 let refusedPrints = null;
 /** @type {string | null} the refused pair itself, in memory only */
 let refusedValue = null;
-/** @type {{ value: string, count: number } | null} refusals in a row */
+/**
+ * Refusals in a row: the pair, how many counted, and when the last counted
+ * one was seen (monotonic) and signed (UTC minute of the hash).
+ * @type {{ value: string, count: number, mono: number, minute: number } | null}
+ */
 let streak = null;
 /** Server clock minus ours, when they disagree by more than CLOCK_SKEW_MS. */
 let clockOffsetMs = 0;
@@ -138,6 +149,15 @@ export function reserveDownload() {
   return 0;
 }
 
+/**
+ * The time left, in ms, of the pause the STO asked for by saying its quota is
+ * reached (0: none): what the user is told, rather than the local window.
+ */
+export function quotaPausedFor() {
+  const monoNow = clock.monotonic();
+  return quotaPause && quotaPause.until > monoNow ? quotaPause.until - monoNow : 0;
+}
+
 /** The wall time the hash is salted with: the server's when they disagree. */
 export function hashTime() {
   return clock.now() + clockOffsetMs;
@@ -153,13 +173,19 @@ export function clockOffset() {
  *
  * @param {{ status: number, headers: Headers }} response
  * @param {{ api_key: string, api_secret: string }} config
- * @param {{ primary: boolean, sentAt: number, body?: string }} options
+ * @param {{ primary: boolean, sentAt: number, body?: string, contentType?: string,
+ *   hashAt?: number }} options
  *   `primary`: the trip file (a refusal of the alerts alone is never a
  *   refusal of the keys); `sentAt`: the wall time the request left; `body`:
- *   the error body, bounded
+ *   the error body, bounded; `contentType`: its type; `hashAt`: the wall time
+ *   the hash was salted with (server clock when they disagree)
  * @returns {'ok' | 'clock' | 'quota' | 'refused-once' | 'refused' | 'other'}
  */
-export function observeAnswer(response, config, { primary, sentAt, body = '' }) {
+export function observeAnswer(
+  response,
+  config,
+  { primary, sentAt, body = '', contentType = '', hashAt = sentAt + clockOffsetMs },
+) {
   const serverNow = Date.parse(response.headers.get('date') ?? '');
   let skewed = false;
   if (Number.isFinite(serverNow)) {
@@ -190,7 +216,7 @@ export function observeAnswer(response, config, { primary, sentAt, body = '' }) 
     }
     return 'ok';
   }
-  if (isQuotaAnswer(status, body)) {
+  if (isQuotaAnswer(status, body, contentType)) {
     const count = (quotaPause?.count ?? 0) + 1;
     const ms = Math.min(QUOTA_PAUSE_MAX_MS, QUOTA_PAUSE_MIN_MS * 2 ** Math.min(count - 1, 10));
     quotaPause = { until: clock.monotonic() + ms, count };
@@ -200,11 +226,21 @@ export function observeAnswer(response, config, { primary, sentAt, body = '' }) 
     );
     return 'quota';
   }
-  if (!isKeyRefusal(status, body)) return 'other';
+  if (!isKeyRefusal(status, body, contentType)) return 'other';
   if (skewed) return 'clock';
   if (!primary) return 'other';
   const value = credentialOf(config);
-  streak = streak?.value === value ? { value, count: streak.count + 1 } : { value, count: 1 };
+  const monoNow = clock.monotonic();
+  const minute = Math.floor(hashAt / 60_000);
+  if (streak?.value !== value) {
+    streak = { value, count: 1, mono: monoNow, minute };
+    return 'refused-once';
+  }
+  // A refusal too close to the last counted one (same minute, same hash, or
+  // under a minute on the monotonic clock) does not count.
+  const age = monoNow - streak.mono;
+  if (!(age >= REFUSAL_SPACING_MS) || minute === streak.minute) return 'refused-once';
+  streak = { value, count: streak.count + 1, mono: monoNow, minute };
   if (streak.count < REFUSALS_TO_STOP) return 'refused-once';
   refusedValue = value;
   refusedPrints = { a: fingerprint('a', value), b: fingerprint('b', value) };
@@ -215,13 +251,30 @@ export function observeAnswer(response, config, { primary, sentAt, body = '' }) 
 }
 
 /**
- * Whether an answer says the quota of the key is reached (a 429 is paused
- * per file by src/api/http.js already).
+ * Whether an error body is a web page rather than an answer of the API.
+ * @param {string} body
+ * @param {string} [contentType]
+ */
+export function isHtmlAnswer(body, contentType = '') {
+  if (/\bhtml\b/i.test(String(contentType))) return true;
+  return /^\s*<(?:!doctype|html|head|body|title|div|h1|p)\b/i.test(String(body ?? ''));
+}
+
+/** The longest error body read as a word of the API (a page is longer). */
+const MAX_QUOTA_BODY = 2_048;
+
+/**
+ * Whether an answer says the quota of the key is reached: a 400, 403 or 509
+ * with a short body of the API (not a page) naming a quota or a limit. A 429
+ * is paused per file by src/api/http.js already; a 404 or a 5xx page that
+ * happens to say "limit" is not the quota of the keys.
  * @param {number} status
  * @param {string} body
+ * @param {string} [contentType]
  */
-export function isQuotaAnswer(status, body) {
-  if (status < 400 || status === 429) return false;
+export function isQuotaAnswer(status, body, contentType = '') {
+  if (![400, 403, 509].includes(status)) return false;
+  if (String(body ?? '').length > MAX_QUOTA_BODY || isHtmlAnswer(body, contentType)) return false;
   const text = String(body ?? '').toLowerCase();
   return text.includes('quota') || /\blimit/.test(text);
 }
@@ -230,11 +283,14 @@ export function isQuotaAnswer(status, body) {
  * Whether an answer refuses the keys: 401 or 403, or a 400 naming the key or
  * the hash (the STO documents no error code; its 400 "Missing arguments" is
  * a malformed request, not a refusal). An answer about a quota or a limit is
- * never a refusal of the keys.
+ * never a refusal of the keys, nor is a web page (a firewall, a proxy, an IP
+ * block: not the STO judging the keys).
  * @param {number} status
  * @param {string} body
+ * @param {string} [contentType]
  */
-export function isKeyRefusal(status, body) {
+export function isKeyRefusal(status, body, contentType = '') {
+  if (isHtmlAnswer(body, contentType)) return false;
   const text = String(body ?? '').toLowerCase();
   if (text.includes('quota') || /\blimit/.test(text)) return false;
   if (status === 401 || status === 403) return true;

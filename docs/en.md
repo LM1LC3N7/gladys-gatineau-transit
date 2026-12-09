@@ -83,14 +83,20 @@ is used up, nothing is sent for 15 minutes, then 30, 60… up to 6 hours.
 
 **Refused keys**: a first refusal of the trip file (HTTP 401 or 403) is told
 on the devices and tried once more at the next refresh. A second refusal in a
-row stops the integration from sending this pair of keys: the status line
+row, at least a minute later and with another hash (two refreshes, never two
+stops of the same refresh nor two clicks of the test button), stops the integration from sending this pair of keys: the status line
 says so, and nothing more is sent with them, even by the test button, until
 you save a corrected key (public or private). A refusal of the alerts file
-alone never stops the keys. The integration compares the clock of the STO
+alone never stops the keys, nor does a web page (a firewall or proxy page
+answered in 401 or 403): that is treated as an error of the server. The
+integration compares the clock of the STO
 server (its `Date` header) with its own: if they differ by more than 30
 seconds, the hash follows the server clock and the refusal is not counted.
 
-When an STO server answers with an error (HTTP 429, 5xx) or does not answer,
+The trip file is read once per refresh for every stop: when it fails, every
+stop shares that failure until the next refresh. When an STO server answers
+with an error (HTTP 429, 5xx, or any other error it does not describe, such as
+404 or a redirection), with a page instead of the file, or does not answer,
 the integration leaves that file alone for a minute, then 2, 4… up to 6
 hours, or longer if the server asks for it (`Retry-After`, capped at 6
 hours). This pause survives a restart. One failed read changes nothing on the

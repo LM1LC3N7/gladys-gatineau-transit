@@ -30,7 +30,7 @@
 // enough that a still feature writes 96 rows a day instead of 2880.
 const REPUBLISH_AFTER_MS = 15 * 60_000;
 
-/** @type {Map<string, { signature: string, at: number }>} per feature external_id. */
+/** @type {Map<string, { signature: string, at: number }>} per feature external_id; `at` on the monotonic clock. */
 const published = new Map();
 
 /**
@@ -53,10 +53,10 @@ function signatureOf(state) {
  * refresh rather than a reset.
  *
  * @param {{ device_feature_external_id: string, state?: unknown, text?: unknown }[]} states
- * @param {number} [now] injectable clock, for tests
+ * @param {number} [now] monotonic time (`performance.now()`), injectable for tests
  * @returns {typeof states} the subset to publish, possibly empty
  */
-export function changedStates(states, now = Date.now()) {
+export function changedStates(states, now = performance.now()) {
   const worthPublishing = [];
 
   for (const state of states) {
@@ -64,7 +64,10 @@ export function changedStates(states, now = Date.now()) {
     const signature = signatureOf(state);
     const previous = published.get(key);
 
-    if (previous && previous.signature === signature && now - previous.at < REPUBLISH_AFTER_MS) {
+    // Monotonic age: a wall clock set back would stop the republication. A
+    // negative age (a time that did not come from this clock) is stale.
+    const age = previous ? now - previous.at : NaN;
+    if (previous && previous.signature === signature && age >= 0 && age < REPUBLISH_AFTER_MS) {
       continue;
     }
 

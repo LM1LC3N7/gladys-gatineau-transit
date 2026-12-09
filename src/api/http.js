@@ -155,6 +155,36 @@ const bodyFailures = new Map();
 const responseKeys = new WeakMap();
 
 /**
+ * The answers a source got wrong in a row, per source key: an unknown 4xx
+ * (404, 418, a firewall's 403 page) or a 2xx body that cannot be read (HTML,
+ * empty). `request` lifts the pause on any such answer, so their count is
+ * kept here and the pause grows like the one of a 5xx.
+ * @type {Map<string, number>}
+ */
+const badAnswers = new Map();
+
+/**
+ * Pause a source after an answer that is not usable, growing with the
+ * answers of that kind in a row, never shorter than its `Retry-After`.
+ * @param {string} url
+ * @param {{ headers?: Headers } | null} [response]
+ */
+export function recordBadAnswer(url, response = null) {
+  const key = sourceKey(url);
+  const count = (badAnswers.get(key) ?? 0) + 1;
+  badAnswers.set(key, count);
+  const asked = response?.headers
+    ? retryAfterMs(response.headers.get('retry-after'), response.headers.get('date'), clock.now())
+    : null;
+  recordFailure(key, asked, count);
+}
+
+/** A usable answer of a source: its bad answers in a row are over. @param {string} url */
+export function recordGoodAnswer(url) {
+  badAnswers.delete(sourceKey(url));
+}
+
+/**
  * The time left before a source may be read again, in ms (0: now).
  * @param {string} url
  */
@@ -168,6 +198,7 @@ export function pausedFor(url) {
 export function clearPauses() {
   pauses.clear();
   bodyFailures.clear();
+  badAnswers.clear();
 }
 
 // --- Pauses in /data ----------------------------------------------------------
@@ -283,6 +314,7 @@ export async function resetPauseStore() {
   loadTimer = null;
   pauses.clear();
   bodyFailures.clear();
+  badAnswers.clear();
 }
 
 // --- Requests -----------------------------------------------------------------
@@ -293,10 +325,12 @@ export async function resetPauseStore() {
  * pauses the source; any other answer lifts its pause.
  *
  * @param {string} url
- * @param {{ headers?: Record<string, string> }} [options]
+ * @param {{ headers?: Record<string, string>, redirect?: RequestRedirect }} [options]
+ *   `redirect: 'manual'`: a 3xx is returned as it is, never followed (a
+ *   counted download must not turn into two)
  * @returns {Promise<Response>}
  */
-export async function request(url, { headers = {} } = {}) {
+export async function request(url, { headers = {}, redirect = 'follow' } = {}) {
   const key = sourceKey(url);
   const left = pausedFor(url);
   if (left > 0) throw new SourcePausedError(new URL(url).host, left);
@@ -304,6 +338,7 @@ export async function request(url, { headers = {} } = {}) {
   try {
     response = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, ...headers },
+      redirect,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (err) {

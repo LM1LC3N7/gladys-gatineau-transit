@@ -41,15 +41,20 @@
   and nothing written over it. A paused source does not take a slot. The
   defaults cost about 15 downloads / 10 min (trip every 60 s, alerts every
   120 s); the minimum intervals (30 s) cost 40.
-- **Quota answer** (an error whose body says "quota" or "limit", not a 429):
-  every download stopped 15 min, doubling to 6 h, saved in /data, lifted by
+- **Quota answer** (a 400, 403 or 509 whose short, non-HTML body says
+  "quota" or "limit"; never a 404, a 5xx or a page): the user is told
+  "the STO said the quota was used up" (not the local window), and every
+  download is stopped 15 min, doubling to 6 h, saved in /data, lifted by
   a good answer. A 429 stays the pause per file of `src/api/http.js`
   (`Retry-After` kept). The STO also has an unpublished daily limit per key:
   this is how it would show.
 - **Refused keys**: a 401/403 (or a 400 naming the key or the hash, not
-  "Missing arguments") of the **trip** file counts; two in a row with the
-  same pair stop it (the hash changes every minute, a first refusal may be a
-  minute boundary). The alerts file alone never stops the keys (a secondary
+  "Missing arguments") of the **trip** file counts, never a web page (HTML
+  body or type: a firewall, a proxy); two in a row with the same pair stop
+  it, the second only when it comes at least 60 s (monotonic) after the
+  first and with another UTC minute in the hash (the hash changes every
+  minute, a first refusal may be a minute boundary; two stops of a cycle or
+  two clicks of the test button are one refusal). The alerts file alone never stops the keys (a secondary
   file): "not read this time". Kept as two 8-bit fingerprints with labels
   `a`/`b` and a random salt in /data; in this run the refused pair is
   compared whole in memory, so a new pair is always tried even when both
@@ -59,9 +64,23 @@
 - **Clock**: the server `Date` of every answer is compared with the time the
   request left; past 30 s of skew the hash is salted with the server time,
   and a refusal seen while the skew changed is "clock", not counted.
-- **30 s floor**: the trip file and the alerts are never read twice in 30 s
-  (the STO generates them every 30 s), the test button included (it skips
-  the refresh interval, not the floor).
+- **30 s floor**: the trip file is never read twice in 30 s (the STO
+  generates it every 30 s), the test button included (it skips the refresh
+  interval, not the floor). The alerts are shared 25 s (poll and button), so
+  the line poll at 30 s, due after 27 s, reads every time.
+- **Failures shared**: a failed read of the trip file (any error, a page in 200) is given to every stop until the next refresh (monotonic age, keyed by
+  the keys only); same for the alerts within 25 s. One download per refresh,
+  never one per stop. An undescribed error (404, 418, a 3xx never followed:
+  `redirect: 'manual'`, a 401/403 page) or an undecodable 2xx pauses the file
+  1 min doubling to 6 h (`Retry-After` kept), like a 5xx.
+- **Clocks**: the ages of the readings shared with the widgets, of the stop
+  descriptions and of the published states (republication) are monotonic; a
+  negative age is stale.
+- **Alerts in the future**: a header more than 5 min ahead: every line
+  unknown. The trip file's header is only logged when stale (its times are
+  absolute).
+- **Outage status**: while the stops show "no data", the status line does not
+  carry the STO attribution nor "Last update" (no STO data is shown then).
 - **Pause key**: origin + path + `file` (one script serves every file: the
   alerts and the trips pause apart; the key and the hash never enter it).
 - **Lines device** "STO – Rapibus": ids `rapibus-100`, `rapibus-200`,

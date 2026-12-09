@@ -130,20 +130,20 @@ test('a stop description is cached for a day, and survives a failed refresh', as
       { minutes: 3 },
     ]),
   });
-  const description = await describeStop('2051', { now: NOW });
+  const description = await describeStop('2051', { mono: NOW });
   assert.equal(formatRoutes(description), '20 → Downtown, 27 → Downtown | Macewan');
   assert.equal(description.name, 'Terminus Freeman');
   // The trips seen at the stop name the route of a bare real-time prediction.
   assert.deepEqual(description.trips.get('T0'), { route: '27', headsign: 'Downtown | Macewan' });
-  await describeStop('2051', { now: NOW + 3_600_000 });
+  await describeStop('2051', { mono: NOW + 3_600_000 });
   assert.equal(calls.length, 1);
   assert.equal(knownStop('2051'), description);
 
   restoreFetch();
   stubFetch({ '/v5/stoptimes': { status: 503, body: 'down' } });
-  const stale = await describeStop('2051', { now: NOW + 2 * 86_400_000 });
+  const stale = await describeStop('2051', { mono: NOW + 2 * 86_400_000 });
   assert.equal(stale, description);
-  assert.equal(await describeStop('00000', { now: NOW }), null);
+  assert.equal(await describeStop('00000', { mono: NOW }), null);
 });
 
 test('a route serving both directions lists both', async () => {
@@ -154,11 +154,25 @@ test('a route serving both directions lists both', async () => {
       { minutes: 3, headsign: 'West' },
     ]),
   });
-  assert.equal(formatRoutes(await describeStop('2051', { now: NOW })), '20 → West/East');
+  assert.equal(formatRoutes(await describeStop('2051', { mono: NOW })), '20 → West/East');
 });
 
 test('distances', () => {
   assert.equal(distanceMeters(HOME, HOME), 0);
   const oneKmNorth = { lat: HOME.lat + 1 / 111.2, lon: HOME.lon };
   assert.ok(Math.abs(distanceMeters(HOME, oneKmNorth) - 1000) < 5);
+});
+
+test('the stop description ages on the monotonic clock, never on the wall clock', async (t) => {
+  const calls = stubFetch({ '/v5/stoptimes': stopTimesPayload(NOW, [{ minutes: 1 }]) });
+  await describeStop('2051', { mono: 5_000_000 });
+  // A wall clock jumping days ahead ages nothing.
+  t.mock.method(Date, 'now', () => NOW + 86_400_000 * 3);
+  await describeStop('2051', { mono: 5_000_000 + 1000 });
+  assert.equal(calls.length, 1);
+  // A time before the recorded one is stale, never fresh.
+  await describeStop('2051', { mono: 4_000_000 });
+  assert.equal(calls.length, 2);
+  await describeStop('2051', { mono: 4_000_000 + 2000 });
+  assert.equal(calls.length, 2);
 });

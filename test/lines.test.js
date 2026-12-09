@@ -9,6 +9,7 @@ import {
   classifyAlert,
   fetchLineStatus,
   isActive,
+  LINE_READ_SHARED_MS,
   LINE_STATUS,
   parseAlerts,
   pickText,
@@ -18,6 +19,7 @@ import { decodeAlerts } from '../src/api/gtfsRealtime.js';
 import { alertsFeed, lineAlert, routeOf } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 import { NETWORK } from '../src/network.js';
+import { pausedFor, setHttpClock } from '../src/api/http.js';
 
 const NOW_MS = 1_760_100_000_000;
 const NOW = NOW_MS / 1000;
@@ -94,7 +96,7 @@ test('helpers: texts, periods, effects', () => {
 });
 
 test('the status is read from the open alerts feed, without a key', async () => {
-  const calls = stubFetch({ [ALERTS]: alertsFeed([lineAlert('rapibus-100')]) });
+  const calls = stubFetch({ [ALERTS]: alertsFeed([lineAlert('rapibus-100')], NOW) });
   const status = await fetchLineStatus(keyedConfig(), { now: NOW_MS });
   assert.equal(statuses(status)['rapibus-100'], LINE_STATUS.DISRUPTED);
   assert.ok(calls[0].url.startsWith(`${NETWORK.realtime.alertsUrl}&hash=`));
@@ -102,12 +104,56 @@ test('the status is read from the open alerts feed, without a key', async () => 
   assert.match(calls[0].headers.Accept, /\*\/\*/);
 });
 
-test('the alerts are never read again under 30 s, the test button included', async () => {
+test('the alerts are shared 25 s, the test button included; a 30 s poll reads every time', async () => {
   const calls = stubFetch({ [ALERTS]: alertsFeed([]) });
   const config = keyedConfig();
   await fetchLineStatus(config, { mono: 1_000 });
-  await fetchLineStatus(config, { mono: 1_000 + FEED_REBUILD_MS - 1 });
+  await fetchLineStatus(config, { mono: 1_000 + LINE_READ_SHARED_MS - 1 });
   assert.equal(calls.length, 1);
-  await fetchLineStatus(config, { mono: 1_000 + FEED_REBUILD_MS });
+  // The poll set to 30 s comes back after 27 s at the soonest: it reads.
+  await fetchLineStatus(config, { mono: 1_000 + 0.9 * FEED_REBUILD_MS });
   assert.equal(calls.length, 2);
+  // A time before the last read (not of this clock) is stale.
+  await fetchLineStatus(config, { mono: 0 });
+  assert.equal(calls.length, 3);
+});
+
+test('a failed read of the alerts is shared too: the button and the poll send one', async () => {
+  const calls = stubFetch({ [ALERTS]: { status: 404, body: 'Not Found' } });
+  const config = keyedConfig();
+  let first;
+  await assert.rejects(fetchLineStatus(config, { mono: 1_000 }), (err) => {
+    first = err;
+    return err.status === 404;
+  });
+  // The same failure, not a new attempt (nor the pause it caused).
+  await assert.rejects(fetchLineStatus(config, { mono: 2_000 }), (err) => err === first);
+  assert.equal(calls.length, 1);
+});
+
+test('a page served in 200 as the alerts pauses the file, growing', async (t) => {
+  const calls = stubFetch({ [ALERTS]: { status: 200, body: '<html>Maintenance</html>' } });
+  const clock = { mono: 1_000, wall: NOW_MS };
+  setHttpClock({ monotonic: () => clock.mono, now: () => clock.wall });
+  t.after(() => setHttpClock());
+  const config = keyedConfig();
+  // Polls every 30 s for 2.5 min.
+  for (let i = 0; i < 5; i += 1) {
+    await assert.rejects(fetchLineStatus(config, { mono: clock.mono }));
+    clock.mono += 30_000;
+    clock.wall += 30_000;
+  }
+  // Sent at 0 s, then after the 1 min pause; the next one waits 2 min.
+  assert.equal(calls.length, 2);
+  assert.ok(pausedFor(NETWORK.realtime.alertsUrl) > 0);
+});
+
+test('an alerts feed dated in the future is not trusted: every line unknown', async () => {
+  stubFetch({ [ALERTS]: alertsFeed([], NOW + 365 * 86_400) });
+  const status = await fetchLineStatus(keyedConfig(), { now: NOW_MS });
+  assert.ok(status.lines.every((line) => line.status === LINE_STATUS.UNKNOWN));
+  clearRealtimeCache();
+  stubFetch({ [ALERTS]: alertsFeed([], NOW + 60) });
+  const close = await fetchLineStatus(keyedConfig(), { now: NOW_MS });
+  assert.ok(close.lines.every((line) => line.status === LINE_STATUS.NORMAL));
 });

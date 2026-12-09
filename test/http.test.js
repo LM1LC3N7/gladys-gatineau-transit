@@ -176,6 +176,7 @@ test('a paused feed tells the user when the next try is, and sends nothing', asy
   const calls = stubFetch({ 'file=trip': { status: 503, body: '<html>busy</html>' } });
   const config = keyedConfig({ stops: '2051' });
   await assert.rejects(getTripUpdates(config, { fresh: true }), RealtimeApiError);
+  // A second click of the test button shares the failure: nothing sent.
   await assert.rejects(getTripUpdates(config, { fresh: true }), (err) => {
     assert.ok(err instanceof RealtimeApiError);
     assert.match(err.userMessage.en, /next try in 1 min/);

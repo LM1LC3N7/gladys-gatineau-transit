@@ -16,7 +16,7 @@
 // The scene actions do not go through here: they promise a fresh read.
 // -----------------------------------------------------------------------------
 
-/** @type {Map<string, { reading: unknown, at: number }>} per blueprint key. */
+/** @type {Map<string, { reading: unknown, at: number }>} per blueprint key; `at` on the monotonic clock. */
 const latest = new Map();
 
 /** @type {Map<string, Promise<unknown>>} reads in flight, per blueprint key. */
@@ -26,9 +26,9 @@ const inFlight = new Map();
  * Remember what a read of a device returned.
  * @param {string} key the blueprint key
  * @param {unknown} reading
- * @param {number} [now] injectable clock, for tests
+ * @param {number} [now] monotonic time (`performance.now()`), injectable for tests
  */
-export function recordReading(key, reading, now = Date.now()) {
+export function recordReading(key, reading, now = performance.now()) {
   latest.set(key, { reading, at: now });
 }
 
@@ -38,12 +38,15 @@ export function recordReading(key, reading, now = Date.now()) {
  *
  * @param {{ key: string, read: (config: object) => Promise<unknown> }} blueprint
  * @param {object} config
- * @param {{ maxAgeMs: number, now?: number }} options
+ * @param {{ maxAgeMs: number, now?: number }} options `now`: monotonic time
  * @returns {Promise<unknown>}
  */
-export function sharedReading(blueprint, config, { maxAgeMs, now = Date.now() }) {
+export function sharedReading(blueprint, config, { maxAgeMs, now = performance.now() }) {
   const last = latest.get(blueprint.key);
-  if (last && now - last.at < maxAgeMs) {
+  // Monotonic age: a wall clock set back would freeze a board. A negative age
+  // (a time that did not come from this clock) is stale, never fresh.
+  const age = last ? now - last.at : NaN;
+  if (last && age >= 0 && age < maxAgeMs) {
     return Promise.resolve(last.reading);
   }
   const pending = inFlight.get(blueprint.key);

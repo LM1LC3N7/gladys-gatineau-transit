@@ -56,6 +56,16 @@ function answer(status, serverMs) {
 let clock;
 const config = keyedConfig();
 
+/** A refusal of the trip file, then another one a minute later (two cycles). */
+function refuseTwice(status = 401, pair = config) {
+  let sentAt = clock.now();
+  const first = observeAnswer(answer(status, sentAt), pair, { primary: true, sentAt });
+  clock.advance(61_000);
+  sentAt = clock.now();
+  const second = observeAnswer(answer(status, sentAt), pair, { primary: true, sentAt });
+  return [first, second];
+}
+
 beforeEach(async () => {
   await resetKeyGuard();
   clock = manualClock();
@@ -115,7 +125,11 @@ test('the quota: 96 downloads per 10 minutes, counted before they leave', () => 
 
 test('a refusal is a 401, a 403, or a 400 naming the key; a quota answer is not', () => {
   assert.equal(isKeyRefusal(401, ''), true);
-  assert.equal(isKeyRefusal(403, '<html>Forbidden</html>'), true);
+  // A web page (a firewall, a proxy) never refuses the keys.
+  assert.equal(isKeyRefusal(403, '<html>Forbidden</html>'), false);
+  assert.equal(isKeyRefusal(403, '  <!DOCTYPE html><title>Blocked</title>'), false);
+  assert.equal(isKeyRefusal(401, 'Access denied', 'text/html; charset=utf-8'), false);
+  assert.equal(isKeyRefusal(403, 'Forbidden', 'text/plain'), true);
   assert.equal(isKeyRefusal(400, 'Invalid key'), true);
   assert.equal(isKeyRefusal(400, 'Bad hash'), true);
   assert.equal(isKeyRefusal(400, 'Missing arguments'), false);
@@ -123,6 +137,14 @@ test('a refusal is a 401, a 403, or a 400 naming the key; a quota answer is not'
   assert.equal(isKeyRefusal(403, 'Daily limit reached'), false);
   assert.equal(isKeyRefusal(500, 'key'), false);
   assert.equal(isQuotaAnswer(403, 'Quota exceeded'), true);
+  assert.equal(isQuotaAnswer(400, 'Daily limit reached'), true);
+  assert.equal(isQuotaAnswer(509, 'Bandwidth limit'), true);
+  // A 404 or a 5xx page saying "limit" is not the quota of the keys.
+  assert.equal(isQuotaAnswer(404, 'limit'), false);
+  assert.equal(isQuotaAnswer(503, 'Rate limit of the proxy'), false);
+  assert.equal(isQuotaAnswer(403, '<html><body>Quota exceeded</body></html>'), false);
+  assert.equal(isQuotaAnswer(403, 'quota', 'text/html'), false);
+  assert.equal(isQuotaAnswer(403, `quota ${'x'.repeat(3000)}`), false);
   assert.equal(isQuotaAnswer(429, 'quota'), false);
   assert.equal(isQuotaAnswer(200, 'quota'), false);
 });
@@ -137,8 +159,7 @@ test('two refusals of the trip file in a row stop the pair; the alerts never do'
   assert.equal(isRefused(config), false);
   // A good answer in between starts the count again.
   assert.equal(observeAnswer(answer(200, sentAt), config, primary), 'ok');
-  assert.equal(observeAnswer(answer(401, sentAt), config, primary), 'refused-once');
-  assert.equal(observeAnswer(answer(401, sentAt), config, primary), 'refused');
+  assert.deepEqual(refuseTwice(401), ['refused-once', 'refused']);
   assert.equal(isRefused(config), true);
   // Either key changed: a new pair, tried.
   assert.equal(isRefused(keyedConfig({ api_key: 'a'.repeat(32) })), false);
@@ -148,9 +169,7 @@ test('two refusals of the trip file in a row stop the pair; the alerts never do'
 });
 
 test('a new pair whose fingerprints collide is still tried in the same run', () => {
-  const sentAt = clock.now();
-  observeAnswer(answer(401, sentAt), config, { primary: true, sentAt });
-  observeAnswer(answer(401, sentAt), config, { primary: true, sentAt });
+  refuseTwice();
   const { refused } = keyGuardState();
   // Bounded search of a pair with the same two 8-bit fingerprints.
   let other = null;
@@ -168,9 +187,7 @@ test('a new pair whose fingerprints collide is still tried in the same run', () 
 test('a refusal survives a restart as fingerprints only; a new pair is tried', async (t) => {
   const dir = await dataDir(t);
   await loadKeyGuard();
-  const sentAt = clock.now();
-  observeAnswer(answer(401, sentAt), config, { primary: true, sentAt });
-  observeAnswer(answer(401, sentAt), config, { primary: true, sentAt });
+  refuseTwice();
   await stopKeyGuard();
   const text = await readFile(join(dir, 'sto-key.json'), 'utf8');
   assert.ok(!text.includes(KEYS.api_key) && !text.includes(KEYS.api_key.toUpperCase()));
@@ -320,4 +337,73 @@ test('after a restart, one matching fingerprint is not a refusal: both must matc
   );
   await loadKeyGuard();
   assert.equal(isRefused(config), true);
+});
+
+test('two refusals in the same minute, or under a minute apart, are one refusal', () => {
+  const at = (ms) => ({ primary: true, sentAt: ms });
+  clock.wall = Date.UTC(2026, 11, 9, 12, 0, 30);
+  // Two stops of one cycle, or two clicks of the test button: same second.
+  let sentAt = clock.now();
+  assert.equal(observeAnswer(answer(401, sentAt), config, at(sentAt)), 'refused-once');
+  clock.advance(300);
+  sentAt = clock.now();
+  assert.equal(observeAnswer(answer(401, sentAt), config, at(sentAt)), 'refused-once');
+  assert.equal(observeAnswer(answer(403, sentAt), config, at(sentAt)), 'refused-once');
+  assert.equal(isRefused(config), false);
+  // 59 s later, in the next UTC minute (12:01:29): still too close.
+  clock.advance(59_000);
+  sentAt = clock.now();
+  assert.equal(observeAnswer(answer(401, sentAt), config, at(sentAt)), 'refused-once');
+  assert.equal(isRefused(config), false);
+  // A minute after the first counted one: the pair is refused.
+  clock.advance(1_000);
+  sentAt = clock.now();
+  assert.equal(observeAnswer(answer(401, sentAt), config, at(sentAt)), 'refused');
+  assert.equal(isRefused(config), true);
+});
+
+test('a second refusal signed with the same UTC minute does not count', () => {
+  // The monotonic clock runs ahead (a suspended VM), the hash minute did not change.
+  let sentAt = clock.now();
+  const opts = { primary: true, sentAt, hashAt: Date.UTC(2026, 11, 9, 12, 0, 5) };
+  assert.equal(observeAnswer(answer(401, sentAt), config, opts), 'refused-once');
+  clock.mono += 120_000;
+  sentAt = clock.now();
+  assert.equal(observeAnswer(answer(401, sentAt), config, { ...opts, sentAt }), 'refused-once');
+  assert.equal(isRefused(config), false);
+});
+
+test('a firewall page in 403 is never a refusal of the keys', () => {
+  for (let i = 0; i < 4; i += 1) {
+    const sentAt = clock.now();
+    const verdict = observeAnswer(
+      { status: 403, headers: new Headers({ date: new Date(sentAt).toUTCString() }) },
+      config,
+      { primary: true, sentAt, body: '<html><h1>Access denied</h1></html>' },
+    );
+    assert.equal(verdict, 'other');
+    assert.equal(
+      observeAnswer(answer(403, sentAt), config, {
+        primary: true,
+        sentAt,
+        body: 'denied',
+        contentType: 'text/html',
+      }),
+      'other',
+    );
+    clock.advance(61_000);
+  }
+  assert.equal(isRefused(config), false);
+});
+
+test('/data unreadable: 20 downloads per 10 minutes at most', async (t) => {
+  await dataDir(t);
+  setKeyGuardReader(async () => {
+    throw Object.assign(new Error('io'), { code: 'EIO' });
+  });
+  await loadKeyGuard();
+  let sent = 0;
+  while (reserveDownload() === 0 && sent < 200) sent += 1;
+  assert.equal(sent, 20);
+  await stopKeyGuard();
 });

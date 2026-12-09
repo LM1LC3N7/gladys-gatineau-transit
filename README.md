@@ -61,13 +61,17 @@ Requires Gladys **5.3.0** or later.
   leaves, at most 96 per sliding 10 minutes, the window saved in
   `/data/sto-key.json` (20 per 10 min while that file cannot be read); a
   quota answer stops every download 15 min, doubling up to 6 h.
-- **Refused keys**: two refusals in a row of the trip file (401/403, server
-  clock agreeing with ours) stop the pair until a key changes; /data keeps two
+- **Refused keys**: two refusals in a row of the trip file (401/403 that are
+  not a web page, at least a minute and a hash apart, server clock agreeing
+  with ours) stop the pair until a key changes; /data keeps two
   salted 8-bit fingerprints, never a key. The server `Date` header corrects
   the minute of the hash past 30 s of skew.
 - **Politeness**: a User-Agent naming the integration, bodies bounded (8 MB),
-  and a pause per file after a 429, a 5xx or no answer (1 minute doubling up
-  to 6 hours, `Retry-After` kept), saved in `/data/pauses.json`.
+  and a pause per file after a 429, a 5xx, any other undescribed error (404,
+  a redirection, never followed), a page served instead of the file, or no
+  answer (1 minute doubling up to 6 hours, `Retry-After` kept), saved in
+  `/data/pauses.json`. A failed read is shared by every stop until the next
+  refresh: one download per refresh, never one per stop.
 
 ## Development
 
