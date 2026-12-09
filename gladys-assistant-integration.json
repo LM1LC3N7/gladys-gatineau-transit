@@ -1,101 +1,314 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Gatineau transit (STO)",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Next STO (Gatineau) bus departures in real time and Rapibus line status. Unofficial.",
+    "fr": "Prochains passages des bus STO (Gatineau) en temps réel, état des lignes Rapibus. Non officielle."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-gatineau-transit:0.1.0",
+  "gladys_version": ">=5.3.0",
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-gatineau-transit/main/cover.png",
+  "categories": ["transport"],
+  "countries": ["CA"],
+  "transports": ["cloud"],
+  "location": true,
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Get started in 2 minutes",
+        "fr": "Démarrer en 2 minutes"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "1. Check that your house has an address in Gladys (Settings → Houses). 2. Save this page. 3. Open the “Discover” tab of this integration and press “Add” on the stops near your home. That's it: you get the next departures right away (timetable). Your own free STO keys (public and private, see the guide) add the official real time and the Rapibus line status.",
+        "fr": "1. Vérifiez que votre maison a une adresse dans Gladys (Paramètres → Maisons). 2. Enregistrez cette page. 3. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter » sur les arrêts près de chez vous. C’est tout : vous avez tout de suite les prochains passages (horaire). Vos propres clés STO gratuites (publique et privée, voir le guide) ajoutent le temps réel officiel et l’état des lignes Rapibus."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/LM1LC3N7/gladys-gatineau-transit/blob/main/docs/fr.md",
+          "label": {
+            "en": "Step-by-step guide",
+            "fr": "Guide pas à pas"
+          }
+        },
+        {
+          "url": "https://www.sto.ca/en/business/terms-of-use-stos-open-data-and-api-key",
+          "label": {
+            "en": "STO open data terms of use",
+            "fr": "Conditions d’utilisation des données ouvertes STO"
+          }
+        },
+        {
+          "url": "https://transitous.org/sources/",
+          "label": {
+            "en": "Timetable data (Transitous)",
+            "fr": "Données des horaires (Transitous)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "nearby",
+      "type": "section",
+      "label": {
+        "en": "Near my home",
+        "fr": "Près de chez moi"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "description": {
+        "en": "How many of the closest stops (within 600 m) are proposed in the “Discover” tab. 0 turns the suggestion off.",
+        "fr": "Combien d’arrêts (à moins de 600 m) parmi les plus proches sont proposés dans l’onglet « Découverte ». 0 désactive la suggestion."
+      }
     },
     {
-      "key": "longitude",
+      "key": "nearby_stops",
       "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "label": {
+        "en": "Stops near my home",
+        "fr": "Arrêts près de chez moi"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
       "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+      "default": 3,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "key": "account",
+      "type": "section",
+      "label": {
+        "en": "STO real time (optional)",
+        "fr": "Temps réel STO (facultatif)"
+      },
+      "description": {
+        "en": "Ask the STO for your own pair of keys (free, one per person: “Developer Space – Open data”, real-time API registration). Each key is kept by Gladys in its database, never shown again, and used only to talk to the STO: the public key is sent with each request, the private key only signs each request and never leaves this integration.",
+        "fr": "Demandez à la STO votre propre paire de clés (gratuite, une par personne : « Espace développeurs – Données ouvertes », inscription à l’API GTFS-RT). Chaque clé est gardée par Gladys dans sa base, jamais réaffichée, et sert seulement à parler à la STO : la clé publique part avec chaque requête, la clé privée sert seulement à signer chaque requête et ne quitte jamais l’intégration."
+      },
+      "links": [
+        {
+          "url": "https://www.sto.ca/en/business/developer-space-open-data",
+          "label": {
+            "en": "STO developer space",
+            "fr": "Espace développeurs STO"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
-      "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "key": "api_key",
+      "type": "secret",
+      "label": {
+        "en": "STO public key",
+        "fr": "Clé publique STO"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "The public key (32 hexadecimal characters) the STO sent you.",
+        "fr": "La clé publique (32 caractères hexadécimaux) envoyée par la STO."
+      },
+      "required": false
+    },
+    {
+      "key": "api_secret",
+      "type": "secret",
+      "label": {
+        "en": "STO private key",
+        "fr": "Clé privée STO"
+      },
+      "description": {
+        "en": "The private key (64 characters) the STO sent with it.",
+        "fr": "La clé privée (64 caractères) envoyée avec elle par la STO."
+      },
+      "required": false
+    },
+    {
+      "key": "schedule_without_key",
+      "type": "boolean",
+      "label": {
+        "en": "Departures without keys",
+        "fr": "Passages sans clés"
+      },
+      "description": {
+        "en": "Without the STO keys, show the departures of the free Transitous service (timetable).",
+        "fr": "Sans les clés STO, afficher les passages du service gratuit Transitous (horaire)."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
+      "default": true
+    },
+    {
+      "key": "lines",
+      "type": "section",
+      "label": {
+        "en": "Lines",
+        "fr": "Lignes"
+      },
+      "description": {
+        "en": "The status of the Rapibus 100, 200, 400 and 800 lines, from the STO service alerts (needs the STO keys).",
+        "fr": "L’état des lignes Rapibus 100, 200, 400 et 800, d’après les alertes de service de la STO (demande les clés STO)."
+      }
+    },
+    {
+      "key": "watch_lines",
+      "type": "boolean",
+      "label": {
+        "en": "Watch the lines",
+        "fr": "Surveiller les lignes"
+      },
+      "description": {
+        "en": "Creates a \"STO – Rapibus\" device with the status of the Rapibus lines.",
+        "fr": "Crée un appareil « STO – Rapibus » avec l'état des lignes Rapibus."
+      },
+      "required": false,
+      "default": true
+    },
+    {
+      "key": "watch",
+      "type": "section",
+      "label": {
+        "en": "Other stops (optional)",
+        "fr": "Autres arrêts (facultatif)"
+      },
+      "description": {
+        "en": "To watch a stop that is not near your home (work, school…): type its number, written on the stop sign, or find it with the “Find a stop” button at the bottom of this page.",
+        "fr": "Pour surveiller un arrêt qui n’est pas près de chez vous (travail, école…) : tapez son numéro, inscrit sur le panneau de l’arrêt, ou trouvez-le avec le bouton « Chercher un arrêt » en bas de cette page."
+      }
+    },
+    {
+      "key": "stops",
+      "type": "string",
+      "label": {
+        "en": "Stops",
+        "fr": "Arrêts"
+      },
+      "description": {
+        "en": "Stop numbers. Optional route filter after @ and custom name after : — e.g. \"2051, 2573@100:Bus to work\".",
+        "fr": "Numéros d'arrêt. Filtre de lignes optionnel après @ et nom personnalisé après : — ex. « 2051, 2573@100:Bus du travail »."
+      },
+      "required": false,
+      "placeholder": {
+        "en": "2051, 2573@100:Bus to work",
+        "fr": "2051, 2573@100:Bus du travail"
+      }
+    },
+    {
+      "key": "refresh",
+      "type": "section",
+      "label": {
+        "en": "Advanced",
+        "fr": "Avancé"
+      },
+      "description": {
+        "en": "The defaults suit almost everyone. One read of the real-time feed serves every stop.",
+        "fr": "Les valeurs par défaut conviennent à presque tout le monde. Une seule lecture du flux temps réel sert tous les arrêts."
+      }
+    },
+    {
+      "key": "departures_poll_frequency",
+      "type": "number",
+      "label": {
+        "en": "Departures refresh interval (s)",
+        "fr": "Rafraîchissement des passages (s)"
+      },
+      "description": {
+        "en": "How often the departures are refreshed, in seconds.",
+        "fr": "Fréquence de rafraîchissement des passages, en secondes."
+      },
+      "required": false,
+      "default": 60,
+      "min": 30,
       "max": 3600
+    },
+    {
+      "key": "lines_poll_frequency",
+      "type": "number",
+      "label": {
+        "en": "Lines refresh interval (s)",
+        "fr": "Rafraîchissement des lignes (s)"
+      },
+      "description": {
+        "en": "How often the line status is refreshed, in seconds.",
+        "fr": "Fréquence de rafraîchissement de l'état des lignes, en secondes."
+      },
+      "required": false,
+      "default": 120,
+      "min": 30,
+      "max": 3600
+    },
+    {
+      "key": "max_departures",
+      "type": "number",
+      "label": {
+        "en": "Departures per stop",
+        "fr": "Passages par arrêt"
+      },
+      "description": {
+        "en": "How many upcoming departures each stop device exposes as features.",
+        "fr": "Nombre de prochains passages exposés en fonctionnalités par arrêt."
+      },
+      "required": false,
+      "default": 3,
+      "min": 1,
+      "max": 5
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the values",
+        "fr": "Langue des valeurs"
+      },
+      "description": {
+        "en": "Language of the feature names and of the texts published.",
+        "fr": "Langue des noms de fonctionnalités et des textes publiés."
+      },
+      "required": false,
+      "default": "fr",
+      "options": [
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français"
+          }
+        },
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_api_key",
+      "label": {
+        "en": "Test the STO keys",
+        "fr": "Tester les clés STO"
+      },
       "timeout_seconds": 30
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
+      "key": "search_stops",
+      "label": {
+        "en": "Find a stop",
+        "fr": "Chercher un arrêt"
+      },
+      "timeout_seconds": 60,
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "key": "query",
+          "type": "string",
+          "label": {
+            "en": "Street, stop name or number",
+            "fr": "Rue, nom ou numéro de l’arrêt"
+          },
+          "placeholder": {
+            "en": "Freeman",
+            "fr": "Freeman"
+          },
           "required": true
         }
       ]
@@ -103,75 +316,439 @@
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "departure_approaching",
+      "label": {
+        "en": "Departure approaching",
+        "fr": "Passage imminent"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "A departure of a watched stop is now less than the chosen number of minutes away.",
+        "fr": "Un passage d'un arrêt surveillé a lieu désormais dans moins du nombre de minutes choisi."
       },
       "fields": [
         {
-          "key": "device",
+          "key": "stop",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
+          "label": {
+            "en": "Stop",
+            "fr": "Arrêt"
+          },
+          "required": true
         },
         {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
+          "key": "threshold",
+          "type": "select",
+          "label": {
+            "en": "Minutes before departure",
+            "fr": "Minutes avant le passage"
+          },
+          "required": true,
           "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
+            {
+              "value": "1",
+              "label": {
+                "en": "1 minute",
+                "fr": "1 minute"
+              }
+            },
+            {
+              "value": "2",
+              "label": {
+                "en": "2 minutes",
+                "fr": "2 minutes"
+              }
+            },
+            {
+              "value": "3",
+              "label": {
+                "en": "3 minutes",
+                "fr": "3 minutes"
+              }
+            },
+            {
+              "value": "5",
+              "label": {
+                "en": "5 minutes",
+                "fr": "5 minutes"
+              }
+            },
+            {
+              "value": "10",
+              "label": {
+                "en": "10 minutes",
+                "fr": "10 minutes"
+              }
+            },
+            {
+              "value": "15",
+              "label": {
+                "en": "15 minutes",
+                "fr": "15 minutes"
+              }
+            }
+          ]
+        },
+        {
+          "key": "route",
+          "type": "string",
+          "label": {
+            "en": "Route (empty: any)",
+            "fr": "Ligne (vide : toutes)"
+          },
+          "placeholder": {
+            "en": "99",
+            "fr": "99"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "stop_name",
+          "type": "string",
+          "label": {
+            "en": "Stop",
+            "fr": "Arrêt"
+          }
+        },
+        {
+          "key": "route",
+          "type": "string",
+          "label": {
+            "en": "Route",
+            "fr": "Ligne"
+          }
+        },
+        {
+          "key": "minutes",
+          "type": "number",
+          "label": {
+            "en": "Minutes to wait",
+            "fr": "Minutes d'attente"
+          }
+        }
+      ]
+    },
+    {
+      "key": "line_status_changed",
+      "label": {
+        "en": "Line status changed",
+        "fr": "État d'une ligne modifié"
+      },
+      "description": {
+        "en": "A line was disrupted, got back to normal, or received a service notice.",
+        "fr": "Une ligne a été perturbée, est revenue à la normale ou a reçu un avis de service."
+      },
+      "fields": [
+        {
+          "key": "line",
+          "type": "multi_select",
+          "label": {
+            "en": "Lines",
+            "fr": "Lignes"
+          },
+          "options": [
+            {
+              "value": "rapibus-100",
+              "label": {
+                "en": "Rapibus 100",
+                "fr": "Rapibus 100"
+              }
+            },
+            {
+              "value": "rapibus-200",
+              "label": {
+                "en": "Rapibus 200",
+                "fr": "Rapibus 200"
+              }
+            },
+            {
+              "value": "rapibus-400",
+              "label": {
+                "en": "Rapibus 400",
+                "fr": "Rapibus 400"
+              }
+            },
+            {
+              "value": "rapibus-800",
+              "label": {
+                "en": "Rapibus 800",
+                "fr": "Rapibus 800"
+              }
+            }
+          ]
+        },
+        {
+          "key": "event",
+          "type": "multi_select",
+          "label": {
+            "en": "Events",
+            "fr": "Événements"
+          },
+          "options": [
+            {
+              "value": "disrupted",
+              "label": {
+                "en": "Disrupted",
+                "fr": "Perturbée"
+              }
+            },
+            {
+              "value": "restored",
+              "label": {
+                "en": "Back to normal",
+                "fr": "Retour à la normale"
+              }
+            },
+            {
+              "value": "notice",
+              "label": {
+                "en": "Service notice",
+                "fr": "Avis de service"
+              }
+            }
           ]
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "line_name",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Line",
+            "fr": "Ligne"
+          }
+        },
+        {
+          "key": "event",
+          "type": "string",
+          "label": {
+            "en": "Event",
+            "fr": "Événement"
+          }
+        },
+        {
+          "key": "message",
+          "type": "string",
+          "label": {
+            "en": "STO message",
+            "fr": "Message STO"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "get_next_departures",
+      "label": {
+        "en": "Read the next departures",
+        "fr": "Lire les prochains passages"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Reads the next departures of a watched stop, now.",
+        "fr": "Lit maintenant les prochains passages d'un arrêt surveillé."
+      },
+      "timeout_seconds": 30,
       "fields": [
         {
-          "key": "device",
+          "key": "stop",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Stop",
+            "fr": "Arrêt"
+          },
           "required": true
+        },
+        {
+          "key": "route",
+          "type": "string",
+          "label": {
+            "en": "Route (empty: any)",
+            "fr": "Ligne (vide : toutes)"
+          },
+          "placeholder": {
+            "en": "99",
+            "fr": "99"
+          }
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
+          "key": "route",
+          "type": "string",
+          "label": {
+            "en": "Route",
+            "fr": "Ligne"
+          }
+        },
+        {
+          "key": "minutes",
+          "type": "number",
+          "label": {
+            "en": "Minutes to wait",
+            "fr": "Minutes d'attente"
+          }
+        },
+        {
+          "key": "following_minutes",
+          "type": "number",
+          "label": {
+            "en": "Minutes to the following one",
+            "fr": "Minutes jusqu'au suivant"
+          }
+        },
+        {
+          "key": "summary",
+          "type": "string",
+          "label": {
+            "en": "Departure board",
+            "fr": "Tableau des passages"
+          }
+        },
+        {
+          "key": "count",
+          "type": "number",
+          "label": {
+            "en": "Upcoming departures",
+            "fr": "Passages à venir"
+          }
+        }
+      ]
+    },
+    {
+      "key": "get_line_status",
+      "label": {
+        "en": "Read a line status",
+        "fr": "Lire l'état d'une ligne"
+      },
+      "description": {
+        "en": "Reads the current status of one line, now.",
+        "fr": "Lit maintenant l'état actuel d'une ligne."
+      },
+      "timeout_seconds": 30,
+      "fields": [
+        {
+          "key": "line",
+          "type": "select",
+          "label": {
+            "en": "Line",
+            "fr": "Ligne"
+          },
+          "required": true,
+          "options": [
+            {
+              "value": "rapibus-100",
+              "label": {
+                "en": "Rapibus 100",
+                "fr": "Rapibus 100"
+              }
+            },
+            {
+              "value": "rapibus-200",
+              "label": {
+                "en": "Rapibus 200",
+                "fr": "Rapibus 200"
+              }
+            },
+            {
+              "value": "rapibus-400",
+              "label": {
+                "en": "Rapibus 400",
+                "fr": "Rapibus 400"
+              }
+            },
+            {
+              "value": "rapibus-800",
+              "label": {
+                "en": "Rapibus 800",
+                "fr": "Rapibus 800"
+              }
+            }
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "key": "line_name",
+          "type": "string",
+          "label": {
+            "en": "Line",
+            "fr": "Ligne"
+          }
+        },
+        {
+          "key": "status",
+          "type": "string",
+          "label": {
+            "en": "Status code",
+            "fr": "Code d'état"
+          }
+        },
+        {
+          "key": "status_label",
+          "type": "string",
+          "label": {
+            "en": "Status",
+            "fr": "État"
+          }
+        },
+        {
+          "key": "message",
+          "type": "string",
+          "label": {
+            "en": "STO message",
+            "fr": "Message STO"
+          }
+        },
+        {
+          "key": "normal",
           "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "label": {
+            "en": "Normal service",
+            "fr": "Service normal"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "departures",
+      "label": {
+        "en": "STO departures",
+        "fr": "Passages STO"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "The next departures of a watched stop.",
+        "fr": "Les prochains passages d'un arrêt surveillé."
+      },
+      "icon": "clock",
+      "settings": [
+        {
+          "key": "stop",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Stop",
+            "fr": "Arrêt"
+          },
+          "required": true
+        }
+      ]
+    },
+    {
+      "key": "line_status",
+      "label": {
+        "en": "Rapibus line status",
+        "fr": "État des lignes Rapibus"
+      },
+      "description": {
+        "en": "The status of the Rapibus lines, with the STO alerts.",
+        "fr": "L'état des lignes Rapibus, avec les alertes STO."
+      },
+      "icon": "activity"
     }
   ]
 }

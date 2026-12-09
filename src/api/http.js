@@ -1,0 +1,385 @@
+// -----------------------------------------------------------------------------
+// The one place this integration talks HTTP.
+//
+// Node 22+ ships `fetch`: no dependency. Every request carries a timeout (a
+// stalled socket must not hold a poll forever) and a User-Agent naming the
+// integration, which is what an open-data operator looks for in its logs
+// before blocking an anonymous client.
+//
+// Two more guards live here, for every source at once:
+//
+//   - a source that answers 429, a 5xx, or not at all is left alone for a
+//     while (a pause per source, growing from 1 minute to 6 hours, never
+//     shorter than its `Retry-After`), so a struggling server never sees a
+//     storm of retries; the pause survives a restart (/data/pauses.json);
+//   - a body is read up to a bound (`readBody`): a source serving something
+//     huge is cut before it fills the 256 MB container.
+// -----------------------------------------------------------------------------
+
+import { readFileSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createLogger } from '@gladysassistant/integration-sdk';
+
+const logger = createLogger({ name: 'http' });
+
+// The package name is the repository name: one source for the sister
+// integrations.
+const { name, version } = JSON.parse(
+  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+);
+
+export const USER_AGENT = `${name}/${version} (+https://github.com/LM1LC3N7/${name})`;
+
+// One request to the operator or to the bike share answers in well under a
+// second; ten seconds is a stalled connection, not a slow server.
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+/** The pause after a first failure, then doubled per failure in a row. */
+export const PAUSE_MIN_MS = 60_000;
+/** The longest pause, `Retry-After` included. */
+export const PAUSE_MAX_MS = 6 * 60 * 60_000;
+
+/** The biggest body read: a whole-network TripUpdates feed is ~1 MB. */
+export const MAX_BODY_BYTES = 8 * 1024 * 1024;
+/** The biggest error body read: only a few words of it are ever matched. */
+export const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+/** A request not sent: its source is paused after failures. */
+export class SourcePausedError extends Error {
+  /**
+   * @param {string} source
+   * @param {number} retryInMs
+   */
+  constructor(source, retryInMs) {
+    super(`${source} paused after failures, next try in ${Math.ceil(retryInMs / 1000)} s`);
+    this.name = 'SourcePausedError';
+    this.source = source;
+    this.retryInMs = retryInMs;
+  }
+}
+
+/** A body bigger than the bound: not read further. */
+export class ResponseTooLargeError extends Error {
+  constructor(maxBytes) {
+    super(`Response larger than ${maxBytes} bytes: not read`);
+    this.name = 'ResponseTooLargeError';
+  }
+}
+
+// --- Clocks (injected by the tests) ------------------------------------------
+
+/**
+ * The monotonic clock decides the pauses (a wall-clock jump neither lifts nor
+ * stretches one); the wall clock only dates them in /data, for a restart.
+ */
+let clock = { monotonic: () => performance.now(), now: () => Date.now() };
+
+/** @param {{ monotonic?: () => number, now?: () => number }} [next] tests only */
+export function setHttpClock(next = {}) {
+  clock = { monotonic: () => performance.now(), now: () => Date.now(), ...next };
+}
+
+// --- Pauses -------------------------------------------------------------------
+
+/**
+ * The paused sources, by key (origin + path: the TripUpdates and the alerts of
+ * one server pause apart, every Transitous stop shares the Transitous pause).
+ * @type {Map<string, { until: number, failures: number }>}
+ */
+const pauses = new Map();
+
+/** @param {string} url */
+export function sourceKey(url) {
+  const parsed = new URL(url);
+  // The STO serves every file from one script (`download.php?file=trip`):
+  // the file names the source, so the alerts and the trips pause apart. The
+  // other query values (the key, the hash) never enter the key.
+  const file = parsed.searchParams.get('file');
+  return `${parsed.origin}${parsed.pathname}${file ? `?file=${file}` : ''}`;
+}
+
+/**
+ * The delay a `Retry-After` asks for, in ms, or null. An HTTP date is read
+ * against the server's own `Date` header (its clock, not ours); without a
+ * readable `Date`, against ours.
+ * @param {string | null} value
+ * @param {string | null} dateHeader
+ * @param {number} wallNow
+ */
+export function retryAfterMs(value, dateHeader, wallNow) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  if (/^\d{1,9}$/.test(text)) return Number(text) * 1000;
+  // An HTTP date names its month ("Tue, 08 Dec 2026 07:24:30 GMT"): "-5"
+  // or "2026" parse as dates in JavaScript, not here.
+  if (!/^[A-Za-z]{3},? /.test(text) || text.length > 64) return null;
+  const at = Date.parse(text);
+  if (!Number.isFinite(at)) return null;
+  const serverNow = Date.parse(String(dateHeader ?? ''));
+  return Math.max(0, at - (Number.isFinite(serverNow) ? serverNow : wallNow));
+}
+
+/**
+ * The pause of a source after one more failure in a row.
+ * @param {number} failures the failures in a row, this one included
+ * @param {number | null} asked the `Retry-After` delay, in ms
+ */
+export function pauseFor(failures, asked) {
+  const growing = PAUSE_MIN_MS * 2 ** Math.min(Math.max(0, failures - 1), 16);
+  return Math.min(PAUSE_MAX_MS, Math.max(growing, asked ?? 0));
+}
+
+function recordFailure(key, asked, atLeast = 0) {
+  const failures = Math.max((pauses.get(key)?.failures ?? 0) + 1, atLeast);
+  const ms = pauseFor(failures, asked);
+  pauses.set(key, { until: clock.monotonic() + ms, failures });
+  logger.warn(`${key}: failure #${failures}, paused for ${Math.round(ms / 1000)} s`);
+  schedulePausesSave();
+}
+
+function recordSuccess(key) {
+  if (!pauses.has(key)) return;
+  pauses.delete(key);
+  schedulePausesSave();
+}
+
+/**
+ * The bodies that broke off in a row, per source key: a server that answers
+ * its headers then stalls (cut by the timeout) or resets the body counts as
+ * not answering, and its pause grows like one, although its headers lifted
+ * the previous pause.
+ * @type {Map<string, number>}
+ */
+const bodyFailures = new Map();
+/** The source key of each response `request` returned. */
+const responseKeys = new WeakMap();
+
+/**
+ * The time left before a source may be read again, in ms (0: now).
+ * @param {string} url
+ */
+export function pausedFor(url) {
+  const pause = pauses.get(sourceKey(url));
+  if (!pause) return 0;
+  return Math.max(0, pause.until - clock.monotonic());
+}
+
+/** Forget every pause (tests). */
+export function clearPauses() {
+  pauses.clear();
+  bodyFailures.clear();
+}
+
+// --- Pauses in /data ----------------------------------------------------------
+
+let dataDir = '/data';
+let saveQueue = Promise.resolve();
+let saveWanted = false;
+let loadTimer = null;
+let loading = false;
+let stopped = false;
+// Nothing is written before `loadPauses` ran: a test, or a run that never
+// started, leaves /data alone.
+let persist = false;
+
+/** Where the pauses are kept (tests). @param {string} dir */
+export function setDataDir(dir) {
+  dataDir = dir;
+}
+
+/** The pauses, dated on the wall clock for a restart. */
+function serializePauses() {
+  const monoNow = clock.monotonic();
+  const wallNow = clock.now();
+  const entries = {};
+  for (const [key, pause] of pauses) {
+    const left = pause.until - monoNow;
+    if (left > 0) entries[key] = { until: wallNow + left, failures: pause.failures };
+  }
+  return `${JSON.stringify({ version: 1, pauses: entries })}\n`;
+}
+
+/** One write at a time, the last state wins; a failed write is only logged. */
+function schedulePausesSave() {
+  if (stopped || !persist) return;
+  saveWanted = true;
+  saveQueue = saveQueue.then(async () => {
+    if (!saveWanted) return;
+    saveWanted = false;
+    const file = `${dataDir}/pauses.json`;
+    try {
+      await mkdir(dataDir, { recursive: true });
+      await writeFile(`${file}.tmp`, serializePauses());
+      await rename(`${file}.tmp`, file);
+    } catch (err) {
+      logger.warn(`Pauses not saved to /data: ${err.code ?? err.message}`);
+    }
+  });
+}
+
+/**
+ * Restore the pauses of the previous run. A pause dated past its longest
+ * possible end (a clock set back, a file edited) is dropped; a file that
+ * cannot be read now (not one that does not exist) is read again 10 s later,
+ * one read at a time, and never holds a request.
+ * @returns {Promise<void>}
+ */
+export async function loadPauses() {
+  if (loading || stopped) return;
+  loading = true;
+  persist = true;
+  clearTimeout(loadTimer);
+  loadTimer = null;
+  try {
+    const text = await readFile(`${dataDir}/pauses.json`, 'utf8');
+    if (text.length > 64 * 1024) throw new Error('pauses.json too large');
+    const saved = JSON.parse(text)?.pauses ?? {};
+    const wallNow = clock.now();
+    const monoNow = clock.monotonic();
+    for (const [key, entry] of Object.entries(saved)) {
+      const left = Number(entry?.until) - wallNow;
+      const failures = Number(entry?.failures);
+      if (!Number.isFinite(left) || left <= 0 || left > PAUSE_MAX_MS) continue;
+      if (!Number.isInteger(failures) || failures < 1 || failures > 64) continue;
+      // A pause taken in this run since the start wins over the saved one.
+      if (!pauses.has(key)) pauses.set(key, { until: monoNow + left, failures });
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT' && !stopped) {
+      logger.warn(`Pauses not read from /data (${err.code ?? err.message}): next try in 10 s`);
+      loadTimer = setTimeout(() => loadPauses(), 10_000);
+      loadTimer.unref?.();
+    }
+  } finally {
+    loading = false;
+  }
+}
+
+/**
+ * Stop the /data timers; the last save gets at most `maxWaitMs`.
+ * @param {number} [maxWaitMs]
+ */
+export async function stopPauses(maxWaitMs = 2_000) {
+  stopped = true;
+  clearTimeout(loadTimer);
+  loadTimer = null;
+  let timer;
+  await Promise.race([
+    saveQueue,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, maxWaitMs);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+/** Back to a fresh start (tests). */
+export async function resetPauseStore() {
+  await saveQueue;
+  stopped = false;
+  persist = false;
+  saveWanted = false;
+  clearTimeout(loadTimer);
+  loadTimer = null;
+  pauses.clear();
+  bodyFailures.clear();
+}
+
+// --- Requests -----------------------------------------------------------------
+
+/**
+ * `fetch` with the integration's timeout and User-Agent, unless the source is
+ * paused (`SourcePausedError`, nothing sent). A 429, a 5xx or no answer
+ * pauses the source; any other answer lifts its pause.
+ *
+ * @param {string} url
+ * @param {{ headers?: Record<string, string> }} [options]
+ * @returns {Promise<Response>}
+ */
+export async function request(url, { headers = {} } = {}) {
+  const key = sourceKey(url);
+  const left = pausedFor(url);
+  if (left > 0) throw new SourcePausedError(new URL(url).host, left);
+  let response;
+  try {
+    response = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, ...headers },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    recordFailure(key, null);
+    throw err;
+  }
+  if (response.status === 429 || response.status >= 500) {
+    recordFailure(
+      key,
+      retryAfterMs(response.headers.get('retry-after'), response.headers.get('date'), clock.now()),
+    );
+  } else {
+    recordSuccess(key);
+  }
+  responseKeys.set(response, key);
+  return response;
+}
+
+/**
+ * The body of a response, read up to `maxBytes`: a bigger one (announced or
+ * streamed) is cancelled and refused.
+ *
+ * @param {Response} response
+ * @param {number} [maxBytes]
+ * @returns {Promise<Uint8Array>}
+ */
+export async function readBody(response, maxBytes = MAX_BODY_BYTES) {
+  const announced = Number(response.headers.get('content-length'));
+  if (Number.isFinite(announced) && announced > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new ResponseTooLargeError(maxBytes);
+  }
+  if (!response.body) return new Uint8Array(0);
+  const key = responseKeys.get(response);
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      // Throwing out of the loop cancels the stream: nothing more is read.
+      if (size > maxBytes) throw new ResponseTooLargeError(maxBytes);
+      chunks.push(chunk);
+    }
+  } catch (err) {
+    // A body cut by the timeout or reset: the source did not answer.
+    if (key && !(err instanceof ResponseTooLargeError)) {
+      const failures = (bodyFailures.get(key) ?? 0) + 1;
+      bodyFailures.set(key, failures);
+      recordFailure(key, null, failures);
+    }
+    throw err;
+  }
+  if (key) bodyFailures.delete(key);
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
+/**
+ * The body as text, bounded.
+ * @param {Response} response
+ * @param {number} [maxBytes]
+ */
+export async function readBodyText(response, maxBytes = MAX_BODY_BYTES) {
+  return new TextDecoder().decode(await readBody(response, maxBytes));
+}
+
+/**
+ * The body as JSON, bounded.
+ * @param {Response} response
+ * @param {number} [maxBytes]
+ */
+export async function readBodyJson(response, maxBytes = MAX_BODY_BYTES) {
+  return JSON.parse(await readBodyText(response, maxBytes));
+}

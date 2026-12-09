@@ -1,93 +1,205 @@
-import { test } from 'node:test';
+// -----------------------------------------------------------------------------
+// Scene triggers (computed between two polls) and scene actions.
+// -----------------------------------------------------------------------------
+
+import { keyedConfig } from './helpers/keys.js';
+import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
-import { DEVICE_BLUEPRINTS } from '../src/devices/index.js';
-import { MOTION_DETECTED_TRIGGER, motionSensor } from '../src/devices/motionSensor.js';
-import { SCENE_ACTIONS } from '../src/scenes.js';
-import { normalizeConfig } from '../src/config.js';
+import { createFakeGladys } from './helpers/fakeGladys.js';
+import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
+import { alertsFeed, lineAlert } from './helpers/fixtures.js';
+import { encodeFeed } from './helpers/gtfsRealtimeEncoder.js';
+import { pollDevice } from '../src/devices/index.js';
+import { clearPollSchedule } from '../src/devices/pollSchedule.js';
+import { clearStateCache } from '../src/devices/stateCache.js';
+import { clearReadings } from '../src/devices/readings.js';
+import {
+  bikeStationEvents,
+  clearSceneMemory,
+  departureCrossings,
+  lineEvents,
+  SCENE_TRIGGERS,
+} from '../src/scenes/triggers.js';
+import { SCENE_ACTIONS } from '../src/scenes/actions.js';
+import { clearRealtimeCache } from '../src/api/realtime.js';
+import { LINE_STATUS } from '../src/api/lines.js';
 
-const manifest = JSON.parse(
-  await readFile(new URL('../gladys-assistant-integration.json', import.meta.url), 'utf8'),
-);
-const config = normalizeConfig();
+const TRIP_UPDATES_PATH = 'file=trip';
+const ALERTS_PATH = 'file=alert';
 
-const declarationOf = (list, key) => manifest[list].find((entry) => entry.key === key);
-const keysOf = (list) => (list ?? []).map((entry) => entry.key);
-const deviceIdOf = (gladys, key) =>
-  DEVICE_BLUEPRINTS.find((bp) => bp.key === key).deviceExternalId(gladys);
+const config = keyedConfig({ stops: '2051', language: 'fr' });
 
-// Let the async interval callback run to completion.
-const flush = () => new Promise((resolve) => setImmediate(resolve));
+beforeEach(() => {
+  clearPollSchedule();
+  clearStateCache();
+  clearReadings();
+  clearSceneMemory();
+  clearRealtimeCache();
+});
+afterEach(() => restoreFetch());
 
-test('the motion sensor fires one motion_detected event per detection, none on the clear', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'one detection, one event');
-    assert.equal(gladys.fake.sceneEvents[0].key, MOTION_DETECTED_TRIGGER);
-    assert.equal(gladys.fake.states.at(-1).state, 1, 'the state is still published');
+const bus = (tripId, minutes, route = '20') => ({ tripId, route, minutes });
 
-    t.mock.timers.tick(10_000);
-    await flush();
-    assert.equal(gladys.fake.states.at(-1).state, 0, 'the detection is cleared');
-    assert.equal(gladys.fake.sceneEvents.length, 1, 'the clear fires no event');
-  } finally {
-    stopPush();
-  }
+test('a bus is followed by its trip: every threshold it crosses fires once', () => {
+  assert.deepEqual(
+    departureCrossings([bus('A', 11)], [bus('A', 4)]).map((crossing) => crossing.threshold),
+    [5, 10],
+  );
+  // The next bus taking the place of the one that left is not a crossing.
+  assert.deepEqual(departureCrossings([bus('A', 1)], [bus('B', 9)]), []);
+  // A bus appearing on the board did not approach.
+  assert.deepEqual(departureCrossings([], [bus('A', 2)]), []);
 });
 
-test('motion_detected data only carries keys the trigger declares', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
-  const gladys = createFakeGladys();
-  const stopPush = motionSensor.startPush(gladys, config);
-  try {
-    t.mock.timers.tick(60_000);
-    await flush();
-  } finally {
-    stopPush();
-  }
-  const [{ data }] = gladys.fake.sceneEvents;
-  const trigger = declarationOf('scene_triggers', MOTION_DETECTED_TRIGGER);
-  // The core keeps the `fields` keys (filters) and the `variables` keys
-  // (exposed to the scene): any other key would be silently dropped.
-  const declared = [...keysOf(trigger.fields), ...keysOf(trigger.variables)];
-  for (const [key, value] of Object.entries(data)) {
-    assert.ok(declared.includes(key), `data.${key} is not declared, the core would drop it`);
-    assert.ok(value === null || typeof value !== 'object', `data.${key} must be a primitive`);
-  }
-  // A `"source": "devices"` filter stores a device external_id.
-  assert.equal(data.device, deviceIdOf(gladys, 'motion-sensor'));
-  const targets = trigger.fields.find((field) => field.key === 'target').options;
-  assert.ok(
-    targets.some((option) => option.value === data.target),
-    `data.target "${data.target}" must be one of the filter options`,
+test('line events: one per line whose status changed, unknown is a hole', () => {
+  const lines = (statuses) =>
+    Object.entries(statuses).map(([id, status]) => ({
+      id,
+      status,
+      message: '',
+      name: { en: id, fr: id },
+    }));
+  const { NORMAL, DISRUPTED, NOTICE, UNKNOWN } = LINE_STATUS;
+  assert.deepEqual(
+    lineEvents(
+      { lines: lines({ 1: NORMAL, 2: DISRUPTED, 4: NORMAL, 5: DISRUPTED }) },
+      { lines: lines({ 1: DISRUPTED, 2: NORMAL, 4: NOTICE, 5: UNKNOWN }) },
+    ).map(({ line, event }) => [line.id, event]),
+    [
+      ['1', 'disrupted'],
+      ['2', 'restored'],
+      ['4', 'notice'],
+    ],
   );
 });
 
-test('identify_device signals the chosen device and returns the declared outputs', async () => {
-  const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'light') },
-    config,
-  });
-  assert.deepEqual(outputs, { signalled: true });
-  const declared = keysOf(declarationOf('scene_actions', 'identify_device').outputs);
-  for (const key of Object.keys(outputs)) {
-    assert.ok(declared.includes(key), `output "${key}" is not declared, the core would drop it`);
-  }
+test('a station leaving and coming back to the feed is one event each way', () => {
+  const live = { bikes: 3, docks: 4, installed: true };
+  const removed = { bikes: 0, docks: 0, installed: false, absent: true };
+  assert.deepEqual(bikeStationEvents(live, removed), ['out_of_service']);
+  assert.deepEqual(bikeStationEvents(removed, removed), []);
+  assert.deepEqual(bikeStationEvents(removed, live), ['back_in_service']);
+  // Already out of service before it was removed: nothing new to announce.
+  assert.deepEqual(bikeStationEvents({ ...live, installed: false }, removed), []);
 });
 
-test('identify_device reports a device that cannot signal itself through its output', async () => {
-  // Not a failure: a scene action is never a condition, the scene author
-  // gates the following actions on the output instead.
+test('bike station events', () => {
+  assert.deepEqual(bikeStationEvents({ bikes: 2, docks: 0 }, { bikes: 0, docks: 2 }), [
+    'no_bike',
+    'docks_back',
+  ]);
+  assert.deepEqual(bikeStationEvents({ installed: true }, { installed: false }), [
+    'out_of_service',
+  ]);
+  assert.deepEqual(bikeStationEvents({}, { bikes: 0 }), []);
+});
+
+test('the departure trigger carries the stop device and the threshold as a string', async () => {
   const gladys = createFakeGladys();
-  const outputs = await SCENE_ACTIONS.identify_device(gladys, {
-    fields: { device: deviceIdOf(gladys, 'weather-station') },
+  const now = Math.floor(Date.now() / 1000);
+  const feedAt = (seconds) =>
+    encodeFeed({
+      entities: [
+        {
+          tripUpdate: {
+            trip: { tripId: 'T1', routeId: '20' },
+            stopTimeUpdates: [{ stopId: '2051', departure: { time: now + seconds } }],
+          },
+        },
+      ],
+    });
+  stubFetch({ [TRIP_UPDATES_PATH]: feedAt(7 * 60 + 30) });
+  await pollDevice(gladys, { external_id: 'transit-stop:2051' }, config);
+  restoreFetch();
+  stubFetch({ [TRIP_UPDATES_PATH]: feedAt(4 * 60 + 30) });
+  clearPollSchedule();
+  clearRealtimeCache();
+  await pollDevice(gladys, { external_id: 'transit-stop:2051' }, config);
+
+  assert.deepEqual(gladys.sceneEvents, [
+    {
+      key: SCENE_TRIGGERS.DEPARTURE_APPROACHING,
+      data: {
+        stop: 'transit-stop:2051',
+        stop_name: 'STO – Terminus Freeman',
+        route: '20',
+        threshold: '5',
+        minutes: 4,
+      },
+    },
+  ]);
+});
+
+test('scene action get_next_departures reads now and filters by route', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  stubFetch({
+    [TRIP_UPDATES_PATH]: encodeFeed({
+      entities: [
+        {
+          tripUpdate: {
+            trip: { tripId: 'A', routeId: '7' },
+            stopTimeUpdates: [{ stopId: '2051', departure: { time: now + 90 } }],
+          },
+        },
+        {
+          tripUpdate: {
+            trip: { tripId: 'B', routeId: '20' },
+            stopTimeUpdates: [{ stopId: '2051', departure: { time: now + 400 } }],
+          },
+        },
+      ],
+    }),
+  });
+  const outputs = await SCENE_ACTIONS.get_next_departures(createFakeGladys(), {
+    // "020" reads as the 20.
+    fields: { stop: 'transit-stop:2051', route: '020' },
     config,
   });
-  assert.deepEqual(outputs, { signalled: false });
+  assert.deepEqual(outputs, {
+    route: '20',
+    minutes: 6,
+    following_minutes: null,
+    summary: '20 6 min',
+    count: 1,
+  });
+});
+
+test('the line trigger fires on the second poll, never on the first', async () => {
+  const gladys = createFakeGladys();
+  stubFetch({ [ALERTS_PATH]: alertsFeed([]) });
+  await pollDevice(gladys, { external_id: 'transit-lines:network' }, config);
+  assert.deepEqual(gladys.sceneEvents, []);
+
+  restoreFetch();
+  stubFetch({ [ALERTS_PATH]: alertsFeed([lineAlert('rapibus-200', 'No service downtown.')]) });
+  clearPollSchedule();
+  await pollDevice(gladys, { external_id: 'transit-lines:network' }, config);
+  assert.equal(gladys.sceneEvents.length, 1);
+  assert.equal(gladys.sceneEvents[0].key, SCENE_TRIGGERS.LINE_STATUS_CHANGED);
+  assert.deepEqual(gladys.sceneEvents[0].data, {
+    line: 'rapibus-200',
+    line_name: 'Rapibus 200',
+    event: 'disrupted',
+    message: 'No service downtown.',
+  });
+});
+
+test('scene action get_line_status', async () => {
+  stubFetch({ [ALERTS_PATH]: alertsFeed([lineAlert('rapibus-100')]) });
+  const outputs = await SCENE_ACTIONS.get_line_status(createFakeGladys(), {
+    fields: { line: 'rapibus-100' },
+    config,
+  });
+  assert.equal(outputs.line_name, 'Rapibus 100');
+  assert.equal(outputs.status, 'disrupted');
+  assert.equal(outputs.status_label, 'Perturbé');
+  assert.equal(outputs.normal, false);
+
+  await assert.rejects(
+    SCENE_ACTIONS.get_line_status(createFakeGladys(), {
+      fields: { line: 'rapibus-100' },
+      config: keyedConfig({ watch_lines: false }),
+    }),
+    /lines are not watched/,
+  );
 });

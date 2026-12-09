@@ -1,0 +1,248 @@
+[
+  {
+    "name": "a paused source is still read",
+    "file": "src/api/http.js",
+    "from": "if (left > 0) throw new SourcePausedError",
+    "to": "if (false) throw new SourcePausedError"
+  },
+  {
+    "name": "a 429 does not pause",
+    "file": "src/api/http.js",
+    "from": "response.status === 429 || response.status >= 500",
+    "to": "response.status >= 500"
+  },
+  {
+    "name": "Retry-After ignored",
+    "file": "src/api/http.js",
+    "from": "Math.max(growing, asked ?? 0)",
+    "to": "growing"
+  },
+  {
+    "name": "no 6 h cap",
+    "file": "src/api/http.js",
+    "from": "return Math.min(PAUSE_MAX_MS, Math.max(growing, asked ?? 0));",
+    "to": "return Math.max(growing, asked ?? 0);"
+  },
+  {
+    "name": "the pause does not grow",
+    "file": "src/api/http.js",
+    "from": "PAUSE_MIN_MS * 2 ** Math.min(",
+    "to": "PAUSE_MIN_MS * 1 ** Math.min("
+  },
+  {
+    "name": "a success does not lift the pause",
+    "file": "src/api/http.js",
+    "from": "    recordSuccess(key);\n",
+    "to": "\n"
+  },
+  {
+    "name": "Retry-After date read on our clock",
+    "file": "src/api/http.js",
+    "from": "Number.isFinite(serverNow) ? serverNow : wallNow",
+    "to": "wallNow"
+  },
+  {
+    "name": "streamed body unbounded",
+    "file": "src/api/http.js",
+    "from": "if (size > maxBytes) throw",
+    "to": "if (false) throw"
+  },
+  {
+    "name": "announced body unbounded",
+    "file": "src/api/http.js",
+    "from": "Number.isFinite(announced) && announced > maxBytes",
+    "to": "false"
+  },
+  {
+    "name": "a saved pause past 6 h accepted",
+    "file": "src/api/http.js",
+    "from": "|| left > PAUSE_MAX_MS) continue",
+    "to": ") continue"
+  },
+  {
+    "name": "pause saved without the wall clock",
+    "file": "src/api/http.js",
+    "from": "entries[key] = { until: wallNow + left,",
+    "to": "entries[key] = { until: left,"
+  },
+  {
+    "name": "restored pause on the wall clock",
+    "file": "src/api/http.js",
+    "from": "pauses.set(key, { until: monoNow + left, failures })",
+    "to": "pauses.set(key, { until: left, failures })"
+  },
+  {
+    "name": "a pause decided on the wall clock",
+    "file": "src/api/http.js",
+    "from": "return Math.max(0, pause.until - clock.monotonic());",
+    "to": "return Math.max(0, pause.until - clock.now());"
+  },
+  {
+    "name": "getConfig not tried again",
+    "file": "src/configLoader.js",
+    "from": "      timer = timers.setTimeout(() => attempt(current), delayMs);\n",
+    "to": "\n"
+  },
+  {
+    "name": "getConfig spacing not capped",
+    "file": "src/configLoader.js",
+    "from": "Math.min(delayMs * 2, CONFIG_RETRY_MAX_MS)",
+    "to": "delayMs * 2"
+  },
+  {
+    "name": "an old connection's config applied",
+    "file": "src/configLoader.js",
+    "from": "    if (current !== generation) return;\n    delayMs = CONFIG_RETRY_FIRST_MS;",
+    "to": "    delayMs = CONFIG_RETRY_FIRST_MS;"
+  },
+  {
+    "name": "a paused source takes a quota slot",
+    "file": "src/api/realtime.js",
+    "from": "if (paused > 0) throw pausedError(feed, new SourcePausedError(new URL(url).host, paused));",
+    "to": "if (false) throw pausedError(feed, new SourcePausedError(new URL(url).host, paused));"
+  },
+  {
+    "name": "route filter ignored",
+    "file": "src/api/realtime.js",
+    "from": "if (stop.routes.length > 0 && !stop.routes.includes(",
+    "to": "if (false && !stop.routes.includes("
+  },
+  {
+    "name": "particles in capitals",
+    "file": "src/network.js",
+    "from": "else if (PARTICLES.has(upper) && !partStart) word = piece.toLowerCase();",
+    "to": ""
+  },
+  {
+    "name": "acronyms lower cased",
+    "file": "src/network.js",
+    "from": "else if (ACRONYMS.has(upper)) word = upper;",
+    "to": ""
+  },
+  {
+    "name": "feed cache aged on the wall clock",
+    "file": "src/api/realtime.js",
+    "from": "mono - feedCache.mono < cacheAgeMs",
+    "to": "now - feedCache.at < cacheAgeMs"
+  },
+  {
+    "name": "hash without the minute",
+    "file": "src/network.js",
+    "from": "`${privateKey}${stoMinute(wallMs)}`",
+    "to": "`${privateKey}`"
+  },
+  {
+    "name": "hash in lower case",
+    "file": "src/network.js",
+    "from": "    .digest('hex')\n    .toUpperCase();",
+    "to": "    .digest('hex');"
+  },
+  {
+    "name": "minute with seconds",
+    "file": "src/network.js",
+    "from": "${iso.slice(14, 16)}Z`",
+    "to": "${iso.slice(14, 16)}${iso.slice(17, 19)}Z`"
+  },
+  {
+    "name": "refused keys sent again",
+    "file": "src/api/realtime.js",
+    "from": "  if (isRefused(config)) {\n",
+    "to": "  if (false) {\n"
+  },
+  {
+    "name": "quota not counted",
+    "file": "src/api/realtime.js",
+    "from": "const waitMs = reserveDownload();",
+    "to": "const waitMs = 0;"
+  },
+  {
+    "name": "quota budget is the full quota",
+    "file": "src/api/keyGuard.js",
+    "from": "return storeState === 'unreadable' ? FALLBACK_BUDGET : quotaBudget();",
+    "to": "return quota.max;"
+  },
+  {
+    "name": "unreadable /data gets the full budget",
+    "file": "src/api/keyGuard.js",
+    "from": "return storeState === 'unreadable' ? FALLBACK_BUDGET : quotaBudget();",
+    "to": "return quotaBudget();"
+  },
+  {
+    "name": "refused at the first refusal",
+    "file": "src/api/keyGuard.js",
+    "from": "if (streak.count < REFUSALS_TO_STOP) return 'refused-once';",
+    "to": "if (false) return 'refused-once';"
+  },
+  {
+    "name": "alerts refusal stops the keys",
+    "file": "src/api/keyGuard.js",
+    "from": "  if (!primary) return 'other';\n",
+    "to": "\n"
+  },
+  {
+    "name": "clock skew not told from a refusal",
+    "file": "src/api/keyGuard.js",
+    "from": "  if (skewed) return 'clock';\n",
+    "to": "\n"
+  },
+  {
+    "name": "server clock ignored for the hash",
+    "file": "src/api/keyGuard.js",
+    "from": "return clock.now() + clockOffsetMs;",
+    "to": "return clock.now();"
+  },
+  {
+    "name": "new pair compared by fingerprints only",
+    "file": "src/api/keyGuard.js",
+    "from": "if (refusedValue !== null) return refusedValue === value;",
+    "to": "if (false) return refusedValue === value;"
+  },
+  {
+    "name": "one fingerprint only",
+    "file": "src/api/keyGuard.js",
+    "from": "refusedPrints.a === fingerprint('a', value) && refusedPrints.b === fingerprint('b', value);",
+    "to": "refusedPrints.a === fingerprint('a', value);"
+  },
+  {
+    "name": "quota answer does not pause",
+    "file": "src/api/keyGuard.js",
+    "from": "  if (quotaPause && quotaPause.until > monoNow) return quotaPause.until - monoNow;\n",
+    "to": "\n"
+  },
+  {
+    "name": "future download dates kept",
+    "file": "src/api/keyGuard.js",
+    "from": ".filter((at) => Number.isFinite(at) && at <= wallNow && wallNow - at < quota.windowMs)",
+    "to": ".filter((at) => Number.isFinite(at) && wallNow - at < quota.windowMs)"
+  },
+  {
+    "name": "unreadable /data overwritten",
+    "file": "src/api/keyGuard.js",
+    "from": "if (stopped || storeState !== 'loaded') return;",
+    "to": "if (stopped) return;"
+  },
+  {
+    "name": "missing argument 400 is a refusal",
+    "file": "src/api/keyGuard.js",
+    "from": "return status === 400 && !text.includes('missing') &&",
+    "to": "return status === 400 &&"
+  },
+  {
+    "name": "test button skips the 30 s floor",
+    "file": "src/api/realtime.js",
+    "from": "const cacheAgeMs = fresh ? FEED_REBUILD_MS : maxAgeMs;",
+    "to": "const cacheAgeMs = fresh ? 0 : maxAgeMs;"
+  },
+  {
+    "name": "line status read under 30 s",
+    "file": "src/api/lines.js",
+    "from": "mono - lastRead.mono < FEED_REBUILD_MS",
+    "to": "false"
+  },
+  {
+    "name": "alerts and trips share one pause",
+    "file": "src/api/http.js",
+    "from": "${file ? `?file=${file}` : ''}",
+    "to": ""
+  }
+]
