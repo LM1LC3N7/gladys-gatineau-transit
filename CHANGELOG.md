@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-09
+
 ### Added
 
 - First version, derived from gladys-york-region-transit (the code base shared
@@ -30,3 +32,6 @@ the notes of the version's GitHub Release.
 - The closest stops suggested from the house location; stop search by name
   or number, in the stop list shipped with the image.
 - Dashboard widgets, scene triggers and scene actions.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-gatineau-transit/releases/tag/v0.1.1

@@ -1,6 +1,6 @@
 {
   "name": "gladys-gatineau-transit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Gladys Assistant external integration for the Société de transport de l'Outaouais (STO, Gatineau): next bus departures in real time and Rapibus line status. Unofficial.",
   "type": "module",
