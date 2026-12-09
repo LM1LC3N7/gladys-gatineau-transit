@@ -112,3 +112,7 @@
 
 - Vehicle positions (`file=vehicule`), same quota.
 - Port the key guard to the keyed sisters (OC Transpo, TransLink, STM).
+
+## Next patch
+
+Review r2 minors: test that recordGoodAnswer resets badAnswers, test the negative-age guard of the shared failure.
