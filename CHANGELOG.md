@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
 ### Fixed
 
 - Line status widget: the title showed "[object Object]".
@@ -37,5 +39,6 @@ the notes of the version's GitHub Release.
   or number, in the stop list shipped with the image.
 - Dashboard widgets, scene triggers and scene actions.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-gatineau-transit/releases/tag/v0.1.1
