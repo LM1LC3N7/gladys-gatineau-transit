@@ -109,7 +109,11 @@ function messageContent(ttlSeconds, message) {
 const heading = (name) => ({
   type: 'text',
   variant: WIDGET_TEXT_VARIANTS.HEADING,
-  text: truncate(name, HEADING_MAX),
+  // A localized name stays localized: the core reads the language of the viewer.
+  text:
+    name !== null && typeof name === 'object'
+      ? { en: truncate(name.en, HEADING_MAX), fr: truncate(name.fr, HEADING_MAX) }
+      : truncate(name, HEADING_MAX),
 });
 
 /**

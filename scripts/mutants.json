@@ -244,5 +244,11 @@
     "file": "src/api/http.js",
     "from": "${file ? `?file=${file}` : ''}",
     "to": ""
+  },
+  {
+    "name": "the localized title is read as a plain text",
+    "file": "src/widgets/index.js",
+    "from": "name !== null && typeof name === 'object'",
+    "to": "false"
   }
 ]

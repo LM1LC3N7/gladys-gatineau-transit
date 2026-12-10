@@ -10,6 +10,10 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Line status widget: the title showed "[object Object]".
+
 ## [0.1.1] - 2026-12-09
 
 ### Added
