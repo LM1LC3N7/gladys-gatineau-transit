@@ -12,6 +12,7 @@ import {
   departuresFromFeed,
   fetchDepartures,
   getTripUpdates,
+  lastFeedDate,
   readFeed,
   realtimeErrorFor,
   RealtimeApiError,
@@ -595,4 +596,24 @@ test('after a quota answer of the STO, the user is told the STO said so, not the
     },
   );
   assert.equal(calls.length, 1);
+});
+
+test('the date of the last feed reuses one formatter', async () => {
+  stubFetch({ [FEED]: feed() });
+  await getTripUpdates(config, { now: NOW_MS, mono: NOW_MS });
+  const Original = Intl.DateTimeFormat;
+  let created = 0;
+  Intl.DateTimeFormat = class extends Original {
+    constructor(...args) {
+      super(...args);
+      created += 1;
+    }
+  };
+  try {
+    // 1_760_100_000 is 2025-10-10 08:40 in Gatineau.
+    for (let i = 0; i < 200; i += 1) assert.equal(lastFeedDate(), '2025-10-10');
+  } finally {
+    Intl.DateTimeFormat = Original;
+  }
+  assert.equal(created, 0);
 });

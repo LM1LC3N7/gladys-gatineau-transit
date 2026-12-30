@@ -426,6 +426,15 @@ export function setPolledStops(stops) {
   polledStops = stops;
 }
 
+// Created once: a new formatter at every call keeps native memory. en-CA writes
+// dates as YYYY-MM-DD.
+const FEED_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Toronto',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 /**
  * The day of the last real-time file read (its header timestamp), in the
  * network's time zone, YYYY-MM-DD; null before the first read.
@@ -434,13 +443,7 @@ export function setPolledStops(stops) {
 export function lastFeedDate() {
   const seconds = feedCache?.timestamp;
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
-  // en-CA writes dates as YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Toronto',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(seconds * 1000));
+  return FEED_DATE.format(new Date(seconds * 1000));
 }
 
 /** Caches of other modules forgotten with this one (the line status). */
