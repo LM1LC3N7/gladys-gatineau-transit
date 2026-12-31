@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-31
+
 ### Fixed
 
 - Without an STO key, a quiet stop next to a busy one could say "no departure" (999), or miss departures:
@@ -77,7 +79,8 @@ the notes of the version's GitHub Release.
   or number, in the stop list shipped with the image.
 - Dashboard widgets, scene triggers and scene actions.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.1...v0.1.2
