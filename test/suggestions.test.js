@@ -24,7 +24,7 @@ import { describeStatus, inventory } from '../src/status.js';
 
 function routes() {
   return {
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }, { minutes: 9 }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }, { minutes: 9.5 }]),
   };
 }
 

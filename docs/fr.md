@@ -175,7 +175,13 @@ changent pas l'état d'une ligne. `Inconnu` : le fichier des alertes a plus de
 **Actions :**
 
 - **Lire les prochains passages** : par ex. un message chaque matin « Votre
-  bus passe dans {{minutes}} minutes ».
+  bus passe dans {{minutes}} minutes ». Quand l'arrêt n'est plus desservi, ou
+  que le service d'horaires ne le connaît pas, l'action réussit quand même :
+  le **Tableau des passages** (`summary`) vaut « Arrêt plus desservi » ou
+  « Horaire indisponible », et les nombres (`minutes`, `following_minutes`,
+  `count`) sont **vides**. `count` vaut 0 seulement quand aucun passage n'est
+  annoncé. Quand la STO ne répond pas, l'action échoue et ne donne aucune
+  valeur. Dans les deux cas, la condition « `count` = 0 » est fausse.
 - **Lire l'état d'une ligne** : renvoie l'état, le message de la STO et
   `normal` (vrai ou faux).
 

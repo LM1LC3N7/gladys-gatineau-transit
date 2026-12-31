@@ -66,7 +66,7 @@ function routes(extra = {}) {
   return {
     [TRIP_UPDATES]: tripFeed(Math.floor(Date.now() / 1000)),
     [ALERTS]: alertsFeed([]),
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5, ...viva }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5.5, ...viva }]),
     ...extra,
   };
 }
@@ -320,7 +320,7 @@ test('with the keys, the real time is read every minute, the timetable not asked
 });
 
 test('search_stops lists the codes with the directions of their routes', async () => {
-  stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]) });
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]) });
   const message = await ACTIONS.search_stops(createFakeGladys(), {
     fields: { query: 'terminus freeman' },
     config,
