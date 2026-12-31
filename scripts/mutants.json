@@ -2,8 +2,8 @@
   {
     "name": "a paused source is still read",
     "file": "src/api/http.js",
-    "from": "if (left > 0) throw new SourcePausedError",
-    "to": "if (false) throw new SourcePausedError"
+    "from": "  if (left > 0) {\n    const turn",
+    "to": "  if (false) {\n    const turn"
   },
   {
     "name": "a 429 does not pause",
@@ -32,7 +32,7 @@
   {
     "name": "a success does not lift the pause",
     "file": "src/api/http.js",
-    "from": "    recordSuccess(key);\n",
+    "from": "    recordSuccess(key, sentAt);\n",
     "to": "\n"
   },
   {
@@ -68,8 +68,8 @@
   {
     "name": "restored pause on the wall clock",
     "file": "src/api/http.js",
-    "from": "pauses.set(key, { until: monoNow + left, failures })",
-    "to": "pauses.set(key, { until: left, failures })"
+    "from": "pauses.set(key, { until: monoNow + left, failures, order: 0 })",
+    "to": "pauses.set(key, { until: left, failures, order: 0 })"
   },
   {
     "name": "a pause decided on the wall clock",
@@ -236,7 +236,7 @@
   {
     "name": "line status read under 30 s",
     "file": "src/api/lines.js",
-    "from": "mono - lastRead.mono < FEED_REBUILD_MS",
+    "from": "age < LINE_READ_SHARED_MS",
     "to": "false"
   },
   {
@@ -250,5 +250,125 @@
     "file": "src/widgets/index.js",
     "from": "name !== null && typeof name === 'object'",
     "to": "false"
+  },
+  {
+    "name": "requests failing together counted one by one",
+    "file": "src/api/http.js",
+    "from": "(last?.order > sentAt ? 0 : 1)",
+    "to": "1"
+  },
+  {
+    "name": "no failure ever adds to the count",
+    "file": "src/api/http.js",
+    "from": "(last?.order > sentAt ? 0 : 1)",
+    "to": "(last ? 0 : 1)"
+  },
+  {
+    "name": "a late failure shortens the pause asked for",
+    "file": "src/api/http.js",
+    "from": "Math.max(last?.until ?? 0, clock.monotonic() + ms)",
+    "to": "clock.monotonic() + ms"
+  },
+  {
+    "name": "a late good answer lifts the pause",
+    "file": "src/api/http.js",
+    "from": "if (pause.order < sentAt) pauses.delete(key);",
+    "to": "if (true) pauses.delete(key);"
+  },
+  {
+    "name": "a late good answer leaves the count",
+    "file": "src/api/http.js",
+    "from": "else if (pause.failures > 1) pause.failures = 1;",
+    "to": "else if (false) pause.failures = 1;"
+  },
+  {
+    "name": "a pause of the previous run is never lifted",
+    "file": "src/api/http.js",
+    "from": "left, failures, order: 0 }",
+    "to": "left, failures, order: Infinity }"
+  },
+  {
+    "name": "bodies cut together counted one by one",
+    "file": "src/api/http.js",
+    "from": "failuresInARow(bodyFailures.get(key), sentAt)",
+    "to": "(bodyFailures.get(key)?.failures ?? 0) + 1"
+  },
+  {
+    "name": "the bodies cut in a row are not counted",
+    "file": "src/api/http.js",
+    "from": "{ atLeast: failures, turn }",
+    "to": "{ turn }"
+  },
+  {
+    "name": "a stop in error never lets the others go first",
+    "file": "src/api/http.js",
+    "from": "if (takesTurns && mustYield(key, url)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "the stops refused are not remembered",
+    "file": "src/api/http.js",
+    "from": "turn.waiting.add(url);",
+    "to": ";"
+  },
+  {
+    "name": "a stop sent is still waited for",
+    "file": "src/api/http.js",
+    "from": "  turns.get(key)?.waiting.delete(url);\n",
+    "to": ""
+  },
+  {
+    "name": "a stop in error is held back without end",
+    "file": "src/api/http.js",
+    "from": "return clock.monotonic() - turn.until < YIELD_WINDOW_MS;",
+    "to": "return true;"
+  },
+  {
+    "name": "every stop lets the others go first",
+    "file": "src/api/http.js",
+    "from": "turn?.url !== url || turn.waiting.size === 0",
+    "to": "!turn || turn.waiting.size === 0"
+  },
+  {
+    "name": "a stop alone is held back",
+    "file": "src/api/http.js",
+    "from": " || turn.waiting.size === 0",
+    "to": ""
+  },
+  {
+    "name": "the stops waiting are forgotten at each failure",
+    "file": "src/api/http.js",
+    "from": "waiting: turns.get(key)?.waiting ?? new Set()",
+    "to": "waiting: new Set()"
+  },
+  {
+    "name": "the stops of the timetable do not take turns",
+    "file": "src/api/transitous.js",
+    "from": "count: 10, takesTurns: true",
+    "to": "count: 10, takesTurns: false"
+  },
+  {
+    "name": "unusable answers together counted one by one",
+    "file": "src/api/http.js",
+    "from": "failuresInARow(badAnswers.get(key), sentAt)",
+    "to": "(badAnswers.get(key)?.failures ?? 0) + 1"
+  },
+  {
+    "name": "the place of an unusable body is lost",
+    "file": "src/api/http.js",
+    "from": "  if (origin) responseOrigins.set(body, origin);\n",
+    "to": ""
+  },
+  {
+    "name": "an unreadable trip file is not placed among the requests",
+    "file": "src/api/realtime.js",
+    "from": "recordBadAnswer(url, buffer);",
+    "to": "recordBadAnswer(url);"
+  },
+  {
+    "name": "an unreadable alerts file is not placed among the requests",
+    "file": "src/api/lines.js",
+    "from": "recordBadAnswer(url, buffer);",
+    "to": "recordBadAnswer(url);"
   }
 ]

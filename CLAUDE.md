@@ -142,6 +142,11 @@ cards.
   minute doubling to 6 hours, never shorter than `Retry-After` (capped at
   6 h); pauses on the monotonic clock, saved in `/data/pauses.json`; bodies
   read up to 8 MB (errors 64 KB).
+- Requests in flight together that fail together are one failure
+  (`failuresInARow`: only a request sent after the last failure adds to the
+  count); a good answer already on its way keeps the pause and puts the count back
+  to one. A stop read without a key that failed lets the ones refused
+  meanwhile go first (`takesTurns`, `mustYield`).
 
 ## Conventions
 

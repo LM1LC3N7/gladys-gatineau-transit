@@ -202,7 +202,7 @@ function readAlerts(buffer) {
     recordGoodAnswer(url);
     return feed;
   } catch (err) {
-    recordBadAnswer(url);
+    recordBadAnswer(url, buffer);
     throw err;
   }
 }

@@ -37,9 +37,10 @@ export class TransitousError extends Error {
   }
 }
 
-async function getJson(path) {
+async function getJson(path, { takesTurns = false } = {}) {
   const response = await request(`${TRANSITOUS_API_URL}${path}`, {
     headers: { Accept: 'application/json' },
+    takesTurns,
   });
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
@@ -116,10 +117,12 @@ export function tidyHeadsign(headsign, route) {
  * @param {string} id GTFS stop_id (a station answers for its platforms)
  * @param {number} count
  * @param {Set<string>} ids the GTFS stop_ids the departures may leave from
+ * @param {{ takesTurns?: boolean }} [options] see `request`
  */
-async function stopTimesAt(id, count, ids) {
+async function stopTimesAt(id, count, ids, options) {
   const payload = await getJson(
     `/v5/stoptimes?stopId=${encodeURIComponent(NETWORK.transitousPrefix + id)}&n=${count}`,
+    options,
   );
   const departures = [];
   for (const entry of Array.isArray(payload?.stopTimes) ? payload.stopTimes : []) {
@@ -149,17 +152,19 @@ async function stopTimesAt(id, count, ids) {
  * operator's real time where Transitous has it (`realtime: true`).
  *
  * @param {string} code the stop code of the sign
- * @param {{ count?: number }} [options]
+ * @param {{ count?: number, takesTurns?: boolean }} [options] `takesTurns`: see `request`
  * @returns {Promise<{ route: string, headsign: string, tripId: string, time: number,
  *   realtime: boolean, delaySeconds: number }[]>}
  */
-export async function stopTimes(code, { count = 10 } = {}) {
+export async function stopTimes(code, { count = 10, takesTurns = false } = {}) {
   const stop = stopByCode(code);
   if (!stop) {
     throw new TransitousError(`Stop ${code} is not in the stop table`);
   }
   const ids = new Set(stop.ids);
-  const lists = await Promise.all(stop.query.map((id) => stopTimesAt(id, count, ids)));
+  const lists = await Promise.all(
+    stop.query.map((id) => stopTimesAt(id, count, ids, { takesTurns })),
+  );
   return lists.flat().sort((a, b) => a.time - b.time);
 }
 
@@ -247,7 +252,8 @@ export function formatRoutes(description) {
  */
 export async function scheduledDepartures(stop, { now = Date.now() } = {}) {
   const nowSeconds = Math.floor(now / 1000);
-  const departures = await stopTimes(stop.id, { count: 10 });
+  // A stop always in error lets the others go first (src/api/http.js).
+  const departures = await stopTimes(stop.id, { count: 10, takesTurns: true });
   return departures
     .filter((departure) => departure.time >= nowSeconds - 30)
     .filter(

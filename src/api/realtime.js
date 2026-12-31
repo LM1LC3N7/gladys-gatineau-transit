@@ -502,7 +502,7 @@ async function readTripUpdates(config, stops) {
   } catch (err) {
     // A 2xx that is not the feed (an HTML maintenance page, nothing) pauses
     // the file like an error answer.
-    recordBadAnswer(url);
+    recordBadAnswer(url, buffer);
     throw err;
   }
   recordGoodAnswer(url);

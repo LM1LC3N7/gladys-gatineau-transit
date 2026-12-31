@@ -10,6 +10,21 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Requests that fail together count as one failure (stops read without a key, configuration saves during an outage):
+  each one doubled the pause of the source, up to 6 hours without data after a
+  short outage. A good answer already on its way does not lift the pause any
+  more; it puts the count of failures back to one.
+- One stop always in error no longer holds back the others read without a key: after a pause,
+  it lets them be read first (two minutes at most).
+
+### Security
+
+- `ws` 8.23.4 in the lock (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr,
+  GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525);
+  the development tools updated there too (`npm audit`: 0).
+
 ## [0.1.3] - 2026-12-30
 
 ### Fixed
