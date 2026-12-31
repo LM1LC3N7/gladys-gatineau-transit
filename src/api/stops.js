@@ -20,8 +20,11 @@ const DATA_DIR = new URL('../../gtfs/', import.meta.url);
 /**
  * `scheduleOnly`: the operator's real-time feed leaves the stop out (the TTC
  * publishes no prediction for its subway): its departures are the timetable.
+ * `retired`: the GTFS has the stop no more. It is kept for the devices already
+ * created, and never proposed.
  * @typedef {{ code: string, name: string, lat: number, lon: number,
- *   ids: string[], query: string[], scheduleOnly: boolean }} Stop
+ *   ids: string[], query: string[], scheduleOnly: boolean,
+ *   retired: boolean }} Stop
  */
 
 /** @type {{ stops: Stop[], byCode: Map<string, Stop>, generated: string } | null} */
@@ -33,6 +36,7 @@ let routes = null;
 function loadStops() {
   if (!table) {
     const raw = JSON.parse(readFileSync(new URL('stops.json', DATA_DIR), 'utf8'));
+    const retired = new Set(raw.retired);
     const stops = raw.stops.map(([code, name, lat, lon, ids, query, scheduleOnly]) => ({
       code,
       name,
@@ -41,6 +45,7 @@ function loadStops() {
       ids,
       query,
       scheduleOnly: scheduleOnly === 1,
+      retired: retired.has(code),
     }));
     table = {
       stops,
@@ -110,7 +115,7 @@ export function distanceMeters(a, b) {
 }
 
 /**
- * The stops within `radiusMeters` of a point, closest first.
+ * The stops within `radiusMeters` of a point, closest first, the retired ones left out.
  * @param {{ lat: number, lon: number }} point
  * @param {number} radiusMeters
  * @returns {(Stop & { distance: number })[]}
@@ -121,7 +126,10 @@ export function stopsNear(point, radiusMeters) {
   const dLon = radiusMeters / (111_320 * Math.cos((point.lat * Math.PI) / 180));
   return loadStops()
     .stops.filter(
-      (stop) => Math.abs(stop.lat - point.lat) <= dLat && Math.abs(stop.lon - point.lon) <= dLon,
+      (stop) =>
+        !stop.retired &&
+        Math.abs(stop.lat - point.lat) <= dLat &&
+        Math.abs(stop.lon - point.lon) <= dLon,
     )
     .map((stop) => ({ ...stop, distance: distanceMeters(point, stop) }))
     .filter((stop) => stop.distance <= radiusMeters)
@@ -140,7 +148,7 @@ export function fold(text) {
 
 /**
  * The stops whose name holds every word of the query, or whose code is the
- * query: "granville station", "50040", "davie bidwell".
+ * query: "granville station", "50040", "davie bidwell". The retired ones are left out.
  * @param {string} query
  * @param {{ limit?: number }} [options]
  * @returns {Stop[]}
@@ -148,7 +156,8 @@ export function fold(text) {
 export function searchStops(query, { limit = 8 } = {}) {
   const words = fold(query).split(' ').filter(Boolean);
   if (words.length === 0) return [];
-  const exact = stopByCode(query);
+  const known = stopByCode(query);
+  const exact = known?.retired ? null : known;
   const folded = words.join(' ');
   // The best answers first: the stop named exactly so ("Rideau", the
   // station), then the names that start with the query, then the others.
@@ -159,7 +168,7 @@ export function searchStops(query, { limit = 8 } = {}) {
   };
   const matches = loadStops()
     .stops.filter((stop) => {
-      if (stop === exact) return false;
+      if (stop === exact || stop.retired) return false;
       const name = ` ${fold(stop.name)} `;
       return words.every((word) => name.includes(` ${word}`));
     })

@@ -122,6 +122,11 @@ cards.
   routes whose short name is the number riders read (Rapibus: 100, 200, 400,
   800). Names put the street in capitals and its particle in lower case
   ("du CHEVAL-BLANC/des FAUVETTES"): `tidyName` (src/network.js).
+- **Stops gone from the GTFS**: `update-stops` keeps every key in place. One whose
+  stop_ids the GTFS has no more goes in `retired` of `gtfs/stops.json`: never
+  proposed, still read, "Stop no longer served" once neither the real time nor Transitous has it
+  (2026-12-31: 1,868 codes, 1 of them retired). Merely suspended stops, still in the GTFS, are not retired.
+  `npm run update-stops -- <file.zip>` reads a local archive.
 - **Real time**: `https://gtfs.sto.ca/download.php?file=trip|alert|vehicule`
   with `key` and `hash` ("Documentation d'utilisation de l'API GTFS-RT" v1.1,
   `m.sto.ca/site/assets/files/1533/documentation_dev_gtfsrt.pdf`). Without

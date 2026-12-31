@@ -152,6 +152,8 @@ filtre de lignes après `@` et un nom après `:`.
   qu'aucun passage n'arrive, ou pas de données pour l'instant (voir le résumé).
 - **Ligne du prochain passage**… : la ligne (« 20 », « 100 »).
 - **Prochains passages** : un résumé, par ex. `20 3 min · 100 11 min`.
+  Une attente de plus de 2 heures se lit en heures (« ~7 h »), à partir de
+  48 heures en jours (« ~3 j »).
 
 **Rapibus :** pour chaque ligne (100, 200, 400, 800), un **état** (`Normal`,
 `Perturbé`, `Avis` ou `Inconnu`) et le **message** de l'alerte de la STO. Une
@@ -179,15 +181,16 @@ changent pas l'état d'une ligne. `Inconnu` : le fichier des alertes a plus de
 
 ## Dépannage
 
-| Message ou symptôme                                           | Quoi faire                                                                                                        |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| « indiquez l'adresse de votre maison »                        | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration.              |
-| « Gladys n'a pas partagé la position de votre maison »        | Réinstallez l'intégration en acceptant l'accès à la position, ou tapez des numéros d'arrêt.                       |
-| « La clé publique STO doit faire 32 caractères hexadécimaux » | Collez de nouveau la clé, en entier, sans espace.                                                                 |
-| « La STO a refusé deux fois de suite vos clés »               | Vérifiez les deux clés dans l'espace développeurs de la STO, puis enregistrez-les : elles sont essayées aussitôt. |
-| « La STO permet 120 téléchargements toutes les 10 minutes »   | Augmentez les intervalles de rafraîchissement (section Avancé).                                                   |
-| « L'arrêt … n'est pas dans la liste des arrêts STO »          | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l'intégration.           |
-| Un arrêt reste à 999                                          | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l'arrêt.              |
+| Message ou symptôme                                           | Quoi faire                                                                                                                                                                 |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « indiquez l'adresse de votre maison »                        | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez à nouveau la configuration.                                                                       |
+| « Gladys n'a pas partagé la position de votre maison »        | Réinstallez l'intégration en acceptant l'accès à la position, ou tapez des numéros d'arrêt.                                                                                |
+| « La clé publique STO doit faire 32 caractères hexadécimaux » | Collez de nouveau la clé, en entier, sans espace.                                                                                                                          |
+| « La STO a refusé deux fois de suite vos clés »               | Vérifiez les deux clés dans l'espace développeurs de la STO, puis enregistrez-les : elles sont essayées aussitôt.                                                          |
+| « La STO permet 120 téléchargements toutes les 10 minutes »   | Augmentez les intervalles de rafraîchissement (section Avancé).                                                                                                            |
+| « L'arrêt … n'est pas dans la liste des arrêts STO »          | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la version suivante de l'intégration.                                                                    |
+| Un arrêt reste à 999                                          | Aucun passage à venir (la nuit), ou un filtre de lignes qui ne correspond à aucune ligne de l'arrêt.                                                                       |
+| « Arrêt plus desservi »                                       | Le réseau a supprimé, déplacé ou suspendu cet arrêt. Choisissez-en un autre avec « Chercher un arrêt » ; l'appareil remarche tout seul si l'arrêt est de nouveau desservi. |
 
 ## Confidentialité, données et licences
 

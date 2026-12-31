@@ -40,7 +40,7 @@ import { TEXT_FEATURE_RANGE } from './featureRange.js';
 import { changedStates } from './stateCache.js';
 import { publishDeviceStates } from './publish.js';
 import { fetchDepartures, RealtimeApiError } from '../api/realtime.js';
-import { knownStop, scheduledDepartures } from '../api/transitous.js';
+import { DeparturesUnavailableError, knownStop, scheduledDepartures } from '../api/transitous.js';
 import { stopByCode } from '../api/stops.js';
 import { NETWORK } from '../network.js';
 
@@ -74,6 +74,33 @@ const LABELS = {
   },
 };
 
+/** Up to two hours, a wait reads in minutes; up to two days, in hours; then in days. */
+const MINUTES_UP_TO = 120;
+const DAY_MINUTES = 24 * 60;
+
+/**
+ * A wait as people say it, never longer than it is: 35 min, 7 h, 3 d.
+ * @param {number} minutes
+ * @returns {{ value: number, unit: { en: string, fr: string } }}
+ */
+export function splitWait(minutes) {
+  if (minutes <= MINUTES_UP_TO) return { value: minutes, unit: { en: 'min', fr: 'min' } };
+  if (minutes < 2 * DAY_MINUTES) {
+    return { value: Math.floor(minutes / 60), unit: { en: 'h', fr: 'h' } };
+  }
+  return { value: Math.floor(minutes / DAY_MINUTES), unit: { en: 'd', fr: 'j' } };
+}
+
+/**
+ * The same in one text: "35 min", "7 h", "3 j".
+ * @param {number} minutes
+ * @param {string} language
+ */
+export function formatWait(minutes, language) {
+  const { value, unit } = splitWait(minutes);
+  return `${value} ${unit[language]}`;
+}
+
 /**
  * One-line board: "99 3 min · 99 11 min · 14 14 min". A scheduled time (no
  * real-time tracking) carries a "~".
@@ -87,7 +114,7 @@ export function formatSummary(departures, language = 'fr') {
   return departures
     .map(
       (departure) =>
-        `${departure.route} ${departure.realtime === false ? '~' : ''}${departure.minutes} min`,
+        `${departure.route} ${departure.realtime === false ? '~' : ''}${formatWait(departure.minutes, language)}`,
     )
     .join(' · ');
 }
@@ -299,14 +326,23 @@ export function createStopBlueprint(stop) {
 
     async onPoll(gladys, config) {
       const ids = gladys.externalIds(DEVICE_TYPE, platformId);
-      const departures = await this.read(config);
-
-      logger.info(`Stop ${platformId}: ${departures.length} departure(s) upcoming`);
+      let departures = [];
+      let unavailable = null;
+      try {
+        departures = await this.read(config);
+        logger.info(`Stop ${platformId}: ${departures.length} departure(s) upcoming`);
+      } catch (err) {
+        if (!(err instanceof DeparturesUnavailableError && err.retired)) throw err;
+        // Not an outage: the stop is served no more, and the device says so at once.
+        unavailable = err;
+      }
 
       const states = [
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
-          text: formatSummary(departures.slice(0, config.max_departures), config.language),
+          text: unavailable
+            ? unavailable.summary[config.language]
+            : formatSummary(departures.slice(0, config.max_departures), config.language),
         },
       ];
 
@@ -328,8 +364,11 @@ export function createStopBlueprint(stop) {
 
       const updates = changedStates(states);
       if (updates.length > 0) {
+        if (unavailable) logger.warn(`Stop ${platformId}: ${unavailable.message}`);
         await publishDeviceStates(gladys, ids.device, updates);
       }
+      // No reading: an unknown board is neither remembered nor compared.
+      if (unavailable) return undefined;
       // The whole board, not the published slice: the scene triggers watch
       // every route of the stop (see src/scenes/triggers.js).
       return departures;

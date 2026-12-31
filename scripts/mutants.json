@@ -574,5 +574,305 @@
     "file": "src/scenes/triggers.js",
     "from": "SAME_CALL_SECONDS = 5 * 60",
     "to": "SAME_CALL_SECONDS = 10 * 60"
+  },
+  {
+    "name": "a 404 fails the whole stop",
+    "file": "src/api/transitous.js",
+    "from": "reason && reason.status !== 404",
+    "to": "reason"
+  },
+  {
+    "name": "any error of one platform is ignored",
+    "file": "src/api/transitous.js",
+    "from": "if (failed) throw failed.reason;",
+    "to": ""
+  },
+  {
+    "name": "an unknown stop reads as no departure",
+    "file": "src/api/transitous.js",
+    "from": "if (lists.length === 0) throw new DeparturesUnavailableError(code);",
+    "to": ""
+  },
+  {
+    "name": "the status is lost",
+    "file": "src/api/transitous.js",
+    "from": "    this.status = status;\n",
+    "to": ""
+  },
+  {
+    "name": "a removed stop is not told from an unknown one",
+    "file": "src/api/transitous.js",
+    "from": "stopByCode(code)?.retired === true",
+    "to": "false"
+  },
+  {
+    "name": "a removed stop is proposed nearby",
+    "file": "src/api/stops.js",
+    "from": "        !stop.retired &&\n",
+    "to": ""
+  },
+  {
+    "name": "a removed stop is found by its number",
+    "file": "src/api/stops.js",
+    "from": "known?.retired ? null : known",
+    "to": "known"
+  },
+  {
+    "name": "a removed stop is found by its name",
+    "file": "src/api/stops.js",
+    "from": " || stop.retired) return false",
+    "to": ") return false"
+  },
+  {
+    "name": "the retired list is not read",
+    "file": "src/api/stops.js",
+    "from": "retired: retired.has(code)",
+    "to": "retired: false"
+  },
+  {
+    "name": "an empty feed is no departure at a removed stop",
+    "file": "src/api/realtime.js",
+    "from": "  assertServed(feed, stop, nowSeconds);\n",
+    "to": ""
+  },
+  {
+    "name": "every quiet stop is removed",
+    "file": "src/api/realtime.js",
+    "from": "!stopByCode(stop.id)?.retired || servedAgain",
+    "to": "servedAgain"
+  },
+  {
+    "name": "back in service is forgotten",
+    "file": "src/api/realtime.js",
+    "from": "  servedAgain.add(stop.id);\n",
+    "to": ""
+  },
+  {
+    "name": "the route filter hides the service",
+    "file": "src/api/realtime.js",
+    "from": "{ ...stop, routes: [] }, nowSeconds).length === 0",
+    "to": "stop, nowSeconds).length === 0"
+  },
+  {
+    "name": "back in service survives a reset",
+    "file": "src/api/realtime.js",
+    "from": "  servedAgain.clear();\n",
+    "to": ""
+  },
+  {
+    "name": "the poll fails at a removed stop",
+    "file": "src/devices/stop.js",
+    "from": "        unavailable = err;\n",
+    "to": "        throw err;\n"
+  },
+  {
+    "name": "other errors read as removed",
+    "file": "src/devices/stop.js",
+    "from": "if (!(err instanceof DeparturesUnavailableError && err.retired)) throw err;",
+    "to": ""
+  },
+  {
+    "name": "an outage is not an outage any more",
+    "file": "src/devices/stop.js",
+    "from": "DeparturesUnavailableError && err.retired",
+    "to": "DeparturesUnavailableError"
+  },
+  {
+    "name": "the summary says no departure",
+    "file": "src/devices/stop.js",
+    "from": "text: unavailable\n",
+    "to": "text: false\n"
+  },
+  {
+    "name": "an unknown board is shared",
+    "file": "src/devices/stop.js",
+    "from": "      if (unavailable) return undefined;\n",
+    "to": ""
+  },
+  {
+    "name": "an unknown board is recorded",
+    "file": "src/devices/index.js",
+    "from": "  if (reading === undefined) return;\n",
+    "to": ""
+  },
+  {
+    "name": "the scene action fails",
+    "file": "src/scenes/actions.js",
+    "from": "if (!(err instanceof DeparturesUnavailableError)) throw err;",
+    "to": "throw err;"
+  },
+  {
+    "name": "the scene action hides an outage",
+    "file": "src/scenes/actions.js",
+    "from": "if (!(err instanceof DeparturesUnavailableError)) throw err;",
+    "to": ""
+  },
+  {
+    "name": "the count of an unknown board is 0",
+    "file": "src/scenes/actions.js",
+    "from": "        count: null,",
+    "to": "        count: 0,"
+  },
+  {
+    "name": "the card hides the reason",
+    "file": "src/widgets/index.js",
+    "from": " || err instanceof DeparturesUnavailableError",
+    "to": ""
+  },
+  {
+    "name": "121 min reads in minutes",
+    "file": "src/devices/stop.js",
+    "from": "MINUTES_UP_TO = 120",
+    "to": "MINUTES_UP_TO = 121"
+  },
+  {
+    "name": "120 min reads in hours",
+    "file": "src/devices/stop.js",
+    "from": "minutes <= MINUTES_UP_TO",
+    "to": "minutes < MINUTES_UP_TO"
+  },
+  {
+    "name": "48 h reads in hours",
+    "file": "src/devices/stop.js",
+    "from": "minutes < 2 * DAY_MINUTES",
+    "to": "minutes <= 2 * DAY_MINUTES"
+  },
+  {
+    "name": "hours are rounded up",
+    "file": "src/devices/stop.js",
+    "from": "Math.floor(minutes / 60)",
+    "to": "Math.round(minutes / 60)"
+  },
+  {
+    "name": "days are rounded up",
+    "file": "src/devices/stop.js",
+    "from": "Math.floor(minutes / DAY_MINUTES)",
+    "to": "Math.round(minutes / DAY_MINUTES)"
+  },
+  {
+    "name": "the unit ignores the language",
+    "file": "src/devices/stop.js",
+    "from": "${unit[language]}",
+    "to": "${unit.en}"
+  },
+  {
+    "name": "the summary ignores the language",
+    "file": "src/devices/stop.js",
+    "from": "formatWait(departure.minutes, language)",
+    "to": "formatWait(departure.minutes, 'fr')"
+  },
+  {
+    "name": "the summary in minutes",
+    "file": "src/devices/stop.js",
+    "from": "${formatWait(departure.minutes, language)}",
+    "to": "${departure.minutes} min"
+  },
+  {
+    "name": "the tile in minutes",
+    "file": "src/widgets/index.js",
+    "from": "...splitWait(next.minutes)",
+    "to": "value: next.minutes, unit: 'min'"
+  },
+  {
+    "name": "a served stop is dropped as unserved",
+    "file": "scripts/update-stops.mjs",
+    "from": "served.has(id) && !knownIds.has(id)",
+    "to": "!knownIds.has(id)"
+  },
+  {
+    "name": "an alias enters the table",
+    "file": "scripts/update-stops.mjs",
+    "from": "served.has(id) && !knownIds.has(id)",
+    "to": "served.has(id)"
+  },
+  {
+    "name": "a key of the table is dropped",
+    "file": "scripts/update-stops.mjs",
+    "from": "keys.has(key) || ids.some(isNew)",
+    "to": "ids.some(isNew)"
+  },
+  {
+    "name": "a stop far away is the same",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (stop && sameStop(old, stop)) continue;",
+    "to": "if (stop) continue;"
+  },
+  {
+    "name": "the old entry is lost",
+    "file": "scripts/update-stops.mjs",
+    "from": "    table.set(key, old);\n    const next",
+    "to": "    const next"
+  },
+  {
+    "name": "a suspended stop is retired",
+    "file": "scripts/update-stops.mjs",
+    "from": "stop || own.some((id) => inGtfs.has(id))",
+    "to": "stop"
+  },
+  {
+    "name": "a stop with another code is retired",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (stop || own.some",
+    "to": "if (own.some"
+  },
+  {
+    "name": "a removed stop is not listed",
+    "file": "scripts/update-stops.mjs",
+    "from": "    retired.push(key);\n",
+    "to": ""
+  },
+  {
+    "name": "a renumbering is not applied",
+    "file": "scripts/update-stops.mjs",
+    "from": "    if (next) table.set(key, old.with(4, [...own, ...next[4]]).with(5, next[5]));\n",
+    "to": ""
+  },
+  {
+    "name": "a quoted comma splits a field",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (byte === QUOTE) quoted = !quoted;",
+    "to": "if (byte === QUOTE) quoted = false;"
+  },
+  {
+    "name": "a former route loses its label",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (!routes.has(id)) routes.set(id, label);",
+    "to": ""
+  },
+  {
+    "name": "a former route wins over the new",
+    "file": "scripts/update-stops.mjs",
+    "from": "if (!routes.has(id)) routes.set(id, label);",
+    "to": "routes.set(id, label);"
+  },
+  {
+    "name": "any distance is the same place",
+    "file": "scripts/update-stops.mjs",
+    "from": "<= (sameId && sameName ? SAME_STOP_METERS : SAME_PLACE_METERS)",
+    "to": "<= SAME_STOP_METERS"
+  },
+  {
+    "name": "a stop without its id nor name is the same",
+    "file": "scripts/update-stops.mjs",
+    "from": "  if (!sameId && !sameName) return false;\n",
+    "to": ""
+  },
+  {
+    "name": "a tracked line in minutes",
+    "file": "src/widgets/index.js",
+    "from": "  return waitLabel(minutes);",
+    "to": "  return `${minutes} min`;"
+  },
+  {
+    "name": "a timetable line in minutes",
+    "file": "src/widgets/index.js",
+    "from": "  return waitLabel(minutes, '~');",
+    "to": "  return `~${minutes} min`;"
+  },
+  {
+    "name": "a line in one language",
+    "file": "src/widgets/index.js",
+    "from": "en === fr ? en : { en, fr }",
+    "to": "en"
   }
 ]

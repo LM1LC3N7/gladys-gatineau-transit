@@ -129,5 +129,3 @@
 Review r2 minors: test that recordGoodAnswer resets badAnswers, test the negative-age guard of the shared failure.
 
 Next patch: at the start, a healthy stop placed after K stops in error waits 2^K - 1 minutes once (src/api/http.js), the CHANGELOG says however many; check with an STO key that trip ids and scheduled times are those of Transitous and that delay is present (src/api/realtime.js:669)
-
-Next patch: the next bus several days away reads « ~5200 min » (summary, widget, scene action): see _lots/hors-lot/review-voisins-r1.md; a stop removed by the network must say so and leave the search (_lots/hors-lot/tables-perimees.md)

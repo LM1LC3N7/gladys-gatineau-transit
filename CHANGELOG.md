@@ -10,6 +10,24 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- A stop the STO no longer serves said "No upcoming departure". The device, the dashboard card and the
+  scene action now say "Stop no longer served" (« Arrêt plus desservi »), and the stop search and the
+  nearby stops leave it out. Your device and its number stay, and it works again by itself if the stop is
+  served again. The stop concerned: 2662.
+- When Transitous does not know one of the platforms of a stop, the departures of the others are shown
+  instead of an error for the whole stop. When it knows none, the departures are said to be unavailable.
+- A bus several hours or days away read in minutes ("~5200 min"). In the summary, on the dashboard card
+  and in the text of the scene action, a wait of more than 120 minutes now reads in hours ("~7 h"), and
+  from 48 hours in days ("~3 d", « ~3 j » in French). The minutes of the devices and of the scenes stay
+  in minutes.
+
+### Changed
+
+- The stop list is up to date (timetable of 2026-12-31): 3 more stops. Every stop keeps its number: your
+  devices stay as they are.
+
 ## [0.1.5] - 2026-12-31
 
 ### Fixed

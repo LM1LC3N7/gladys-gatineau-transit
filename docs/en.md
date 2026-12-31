@@ -136,6 +136,8 @@ filter after `@` and a name after `:`.
   departure is coming, or no data right now (see the summary).
 - **Next departure route**…: the route ("20", "100").
 - **Next departures**: a summary, e.g. `20 3 min · 100 11 min`.
+  A wait of more than 2 hours reads in hours ("~7 h"), from 48 hours in days
+  ("~3 d").
 
 **Rapibus:** for each line (100, 200, 400, 800), a **status** (`Normal`,
 `Disrupted`, `Notice` or `Unknown`) and the **message** of the STO alert. No
@@ -163,15 +165,16 @@ has not been read for a while.
 
 ## Troubleshooting
 
-| Message or symptom                                     | What to do                                                                                        |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| "set the address of your house"                        | _Settings → Houses_: place the house on the map, then save the configuration again.               |
-| "Gladys did not share the location of your house"      | Reinstall the integration and accept the location access, or type stop numbers.                   |
-| "The STO public key must be 32 hexadecimal characters" | Paste the key again, whole, without space.                                                        |
-| "STO refused your public and private keys twice"       | Check both keys on the STO developer space, then save the corrected keys: they are tried at once. |
-| "The STO allows 120 downloads every 10 minutes"        | Raise the refresh intervals (Advanced section).                                                   |
-| "Stop … is not in the STO stop list"                   | Check the number on the sign. A brand new stop comes with the next version of the integration.    |
-| A stop stays at 999                                    | No departure coming (at night), or a route filter matching no route of the stop.                  |
+| Message or symptom                                     | What to do                                                                                                                                               |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "set the address of your house"                        | _Settings → Houses_: place the house on the map, then save the configuration again.                                                                      |
+| "Gladys did not share the location of your house"      | Reinstall the integration and accept the location access, or type stop numbers.                                                                          |
+| "The STO public key must be 32 hexadecimal characters" | Paste the key again, whole, without space.                                                                                                               |
+| "STO refused your public and private keys twice"       | Check both keys on the STO developer space, then save the corrected keys: they are tried at once.                                                        |
+| "The STO allows 120 downloads every 10 minutes"        | Raise the refresh intervals (Advanced section).                                                                                                          |
+| "Stop … is not in the STO stop list"                   | Check the number on the sign. A brand new stop comes with the next version of the integration.                                                           |
+| A stop stays at 999                                    | No departure coming (at night), or a route filter matching no route of the stop.                                                                         |
+| "Stop no longer served"                                | The operator removed, moved or suspended this stop. Choose another one with "Find a stop"; the device works again by itself if the stop is served again. |
 
 ## Privacy, data and licences
 
