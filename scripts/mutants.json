@@ -2,8 +2,8 @@
   {
     "name": "a paused source is still read",
     "file": "src/api/http.js",
-    "from": "  if (left > 0) {\n    const turn",
-    "to": "  if (false) {\n    const turn"
+    "from": "const left = pausedFor(url) || ",
+    "to": "const left = "
   },
   {
     "name": "a 429 does not pause",
@@ -302,13 +302,13 @@
   {
     "name": "a stop in error never lets the others go first",
     "file": "src/api/http.js",
-    "from": "if (takesTurns && mustYield(key, url)) {",
-    "to": "if (false) {"
+    "from": "(takesTurns && mustYield(key, url) ? PAUSE_MIN_MS : 0)",
+    "to": "0"
   },
   {
     "name": "the stops refused are not remembered",
     "file": "src/api/http.js",
-    "from": "turn.waiting.add(url);",
+    "from": "turns.get(key)?.waiting.set(url, clock.monotonic());",
     "to": ";"
   },
   {
@@ -320,26 +320,26 @@
   {
     "name": "a stop in error is held back without end",
     "file": "src/api/http.js",
-    "from": "return clock.monotonic() - turn.until < YIELD_WINDOW_MS;",
-    "to": "return true;"
+    "from": "!turn || now - turn.until >= YIELD_WINDOW_MS",
+    "to": "!turn"
   },
   {
     "name": "every stop lets the others go first",
     "file": "src/api/http.js",
-    "from": "turn?.url !== url || turn.waiting.size === 0",
-    "to": "!turn || turn.waiting.size === 0"
+    "from": "(turn.refused.get(other) ?? 0) < failures",
+    "to": "other !== url"
   },
   {
     "name": "a stop alone is held back",
     "file": "src/api/http.js",
-    "from": " || turn.waiting.size === 0",
-    "to": ""
+    "from": "(turn.refused.get(other) ?? 0) < failures",
+    "to": "(turn.refused.get(other) ?? 0) <= failures"
   },
   {
     "name": "the stops waiting are forgotten at each failure",
     "file": "src/api/http.js",
-    "from": "waiting: turns.get(key)?.waiting ?? new Set()",
-    "to": "waiting: new Set()"
+    "from": "turns.set(key, { refused, waiting, until });",
+    "to": "turns.set(key, { refused, waiting: new Map(), until });"
   },
   {
     "name": "the stops of the timetable do not take turns",
@@ -398,7 +398,7 @@
   {
     "name": "the bus of tomorrow taken for today's",
     "file": "src/scenes/triggers.js",
-    "from": "Math.abs(time - departure.time) < SAME_RUN_SECONDS",
+    "from": "Math.abs(known.time - departure.time) < SAME_RUN_SECONDS",
     "to": "true"
   },
   {
@@ -448,5 +448,131 @@
     "file": "src/api/realtime.js",
     "from": "`${stopTime.tripId}|${stopTime.stopSequence ?? ''}`",
     "to": "stopTime.tripId"
+  },
+  {
+    "name": "the failures of a stop are not counted",
+    "file": "src/api/http.js",
+    "from": "(refused.get(turn) ?? 0) + 1",
+    "to": "1"
+  },
+  {
+    "name": "the failures of the stops are forgotten at each failure",
+    "file": "src/api/http.js",
+    "from": "    refused.set(turn, (refused.get(turn) ?? 0) + 1);",
+    "to": "    refused.clear();\n    refused.set(turn, (refused.get(turn) ?? 0) + 1);"
+  },
+  {
+    "name": "a removed stop is waited for without end",
+    "file": "src/api/http.js",
+    "from": "now - askedAt < WAITING_MS && ",
+    "to": ""
+  },
+  {
+    "name": "a stop held back two minutes ago is not waited for",
+    "file": "src/api/http.js",
+    "from": "WAITING_MS = 5 * PAUSE_MIN_MS",
+    "to": "WAITING_MS = PAUSE_MIN_MS / 2"
+  },
+  {
+    "name": "a stop that answered keeps its failures",
+    "file": "src/api/http.js",
+    "from": "    stopAnswered(key, turn);\n  }\n  const body",
+    "to": "  }\n  const body"
+  },
+  {
+    "name": "a stop answered with a 404 keeps its failures",
+    "file": "src/api/http.js",
+    "from": "if (!response.ok) stopAnswered(key, turn);",
+    "to": ""
+  },
+  {
+    "name": "a body cut after good headers is an answer",
+    "file": "src/api/http.js",
+    "from": "if (!response.ok) stopAnswered(key, turn);",
+    "to": "stopAnswered(key, turn);"
+  },
+  {
+    "name": "the timetable standing in is another bus",
+    "file": "src/scenes/triggers.js",
+    "from": "apart(known) < SAME_CALL_SECONDS",
+    "to": "false"
+  },
+  {
+    "name": "any call of the trip is the same one",
+    "file": "src/scenes/triggers.js",
+    "from": " && apart(known) < SAME_CALL_SECONDS",
+    "to": ""
+  },
+  {
+    "name": "the calls paired without their planned time nearby",
+    "file": "src/scenes/triggers.js",
+    "from": "SAME_CALL_SECONDS = 5 * 60",
+    "to": "SAME_CALL_SECONDS = 30"
+  },
+  {
+    "name": "two calls of one source paired",
+    "file": "src/scenes/triggers.js",
+    "from": "!known[source] && ",
+    "to": ""
+  },
+  {
+    "name": "another trip paired",
+    "file": "src/scenes/triggers.js",
+    "from": " && known.tripId === departure.tripId",
+    "to": ""
+  },
+  {
+    "name": "the farthest call paired",
+    "file": "src/scenes/triggers.js",
+    "from": "apart(a) - apart(b)",
+    "to": "apart(b) - apart(a)"
+  },
+  {
+    "name": "the other name of a passage not kept",
+    "file": "src/scenes/triggers.js",
+    "from": "  passage[source] = departure.passage;\n  return",
+    "to": "  passage[source] ??= source === \"feed\" ? departure.passage : undefined;\n  return"
+  },
+  {
+    "name": "the delay left in the planned time",
+    "file": "src/api/realtime.js",
+    "from": "planned: event.time - (event.delay ?? 0)",
+    "to": "planned: event.time"
+  },
+  {
+    "name": "the planned time of the timetable not given",
+    "file": "src/api/transitous.js",
+    "from": "      planned: departure.planned,\n",
+    "to": ""
+  },
+  {
+    "name": "the timetable not told from the feed",
+    "file": "src/api/transitous.js",
+    "from": "      timetable: true,\n",
+    "to": ""
+  },
+  {
+    "name": "a removed stop is remembered",
+    "file": "src/scenes/triggers.js",
+    "from": "      previousReadings.delete(key);\n    }\n  }\n}\n\n/**\n * The thresholds",
+    "to": "    }\n  }\n}\n\n/**\n * The thresholds"
+  },
+  {
+    "name": "a stop is forgotten while its bus is due",
+    "file": "src/scenes/triggers.js",
+    "from": "!passages.some(({ time }) => time > nowSeconds - SAME_RUN_SECONDS)",
+    "to": "!passages.some(({ time }) => time > nowSeconds)"
+  },
+  {
+    "name": "the origin of an answer without a body lost",
+    "file": "src/api/http.js",
+    "from": "  const origin = responseOrigins.get(response);\n",
+    "to": "  if (!response.body) return new Uint8Array(0);\n  const origin = responseOrigins.get(response);\n"
+  },
+  {
+    "name": "the two calls of a short loop paired",
+    "file": "src/scenes/triggers.js",
+    "from": "SAME_CALL_SECONDS = 5 * 60",
+    "to": "SAME_CALL_SECONDS = 10 * 60"
   }
 ]

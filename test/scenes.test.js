@@ -21,13 +21,14 @@ import {
   forgetSceneReadings,
   lineEvents,
   publishSceneEvents,
+  sceneMemorySize,
   SCENE_TRIGGERS,
 } from '../src/scenes/triggers.js';
 import { scheduledDepartures } from '../src/api/transitous.js';
 import { DEVICE_TYPE as BIKE_TYPE } from '../src/devices/bikeStation.js';
 import { NETWORK } from '../src/network.js';
 import { SCENE_ACTIONS } from '../src/scenes/actions.js';
-import { clearRealtimeCache } from '../src/api/realtime.js';
+import { clearRealtimeCache, departuresFromFeed } from '../src/api/realtime.js';
 import { LINE_STATUS } from '../src/api/lines.js';
 
 const TRIP_UPDATES_PATH = 'file=trip';
@@ -274,6 +275,147 @@ test('real time: one event per threshold for a wavering estimate, and per call o
   assert.deepEqual(await poll(loop), ['2:2', '1:1', '1:1']);
   // Without a trip_id a bus cannot be followed.
   assert.deepEqual(await poll([[[3, 6.5]], [[3, 4.5]]], undefined), []);
+});
+
+/**
+ * The board of a stop at `minute`, from the feed or from the timetable; `calls`:
+ * [stop_sequence, planned minute, delay in minutes] of trip T0.
+ */
+const boardFrom = async (source, minute, calls, { delay = true } = {}) => {
+  const now = NOW + minute * 60;
+  const left = ([, planned, late]) => planned + late > minute;
+  if (source === 'feed') {
+    const stopTimes = calls.filter(left).map(([stopSequence, planned, late]) => ({
+      stopId: '2051',
+      routeId: '20',
+      tripId: 'T0',
+      stopSequence,
+      departure: {
+        time: NOW + (planned + late) * 60,
+        delay: delay ? late * 60 : undefined,
+      },
+    }));
+    return departuresFromFeed({ stopTimes }, { id: '2051', routes: [] }, now);
+  }
+  const payload = stopTimesPayload(
+    NOW * 1000,
+    calls.map(([, planned]) => ({ minutes: planned })),
+  );
+  for (const entry of payload.stopTimes) entry.tripId = payload.stopTimes[0].tripId;
+  restoreFetch();
+  let asked = 0;
+  stubFetch({ '/v5/stoptimes': () => ((asked += 1) === 1 ? payload : { stopTimes: [] }) });
+  return scheduledDepartures({ id: '2051', routes: [] }, { now: now * 1000 });
+};
+
+/** The thresholds fired, the source of each minute given by `sources`. */
+const relayed = async (sources, calls, options) => {
+  const passages = [];
+  const fired = [];
+  for (const [minute, source] of sources.entries()) {
+    const board = await boardFrom(source, minute, calls, options);
+    fired.push(...departureCrossings(passages, board, NOW + minute * 60));
+  }
+  return fired.map(({ threshold }) => threshold);
+};
+
+test('the timetable standing in for the real time, and back: each threshold fires once', async () => {
+  const once = [15, 10, 5, 3, 2, 1];
+  const alternate = (first, second, every) =>
+    Array.from({ length: 60 }, (_, minute) => (minute % every === 0 ? second : first));
+  for (const [first, second] of [
+    ['feed', 'timetable'],
+    ['timetable', 'feed'],
+  ]) {
+    for (const every of [2, 3, 7]) {
+      const sources = alternate(first, second, every);
+      const what = `${second} every ${every} min in ${first}`;
+      assert.deepEqual(await relayed(sources, [[7, 17.5, 0]]), once, what);
+      // Late, known by its planned time; or without its delay, by one close to it.
+      const late = (await relayed(sources, [[7, 17.5, 25]])).sort((a, b) => b - a);
+      assert.deepEqual(late, once, `${what}, late`);
+      const close = await relayed(sources, [[7, 17.5, 1]], { delay: false });
+      assert.deepEqual(
+        close.sort((a, b) => b - a),
+        once,
+        `${what}, no delay`,
+      );
+    }
+  }
+});
+
+test('the timetable standing in: the second call of a loop keeps its own thresholds', async () => {
+  const once = [15, 10, 5, 3, 2, 1];
+  // The feed shows the first call until it has left; the timetable takes over then.
+  const sources = Array.from({ length: 60 }, (_, minute) => (minute < 18 ? 'feed' : 'timetable'));
+  // The second call is seen from then on: 22 minutes ahead, or 8 (above 5 at least).
+  for (const [second, thresholds] of [
+    [40.5, once],
+    [26.5, [5, 3, 2, 1]],
+  ]) {
+    const loop = [
+      [1, 17.2, 0],
+      [32, second, 0],
+    ];
+    assert.deepEqual(await relayed(sources, loop), [...once, ...thresholds]);
+  }
+  // Each call finds its own, the closest one, when both are known.
+  const close = [
+    [1, 17.5, 0],
+    [9, 23.5, 0],
+  ];
+  const back = Array.from({ length: 60 }, (_, minute) => (minute < 2 ? 'timetable' : 'feed'));
+  const fired = (await relayed(back, close)).sort((a, b) => b - a);
+  assert.deepEqual(
+    fired,
+    [...once, ...once].sort((a, b) => b - a),
+  );
+});
+
+test('a bus coming from the other source is the closest call of its own trip', () => {
+  /** A departure of `tripId`, planned and due in `minutes`. */
+  const from = (source, tripId, minutes) => ({
+    ...bus(`${tripId}|${source}${minutes}`, minutes),
+    tripId,
+    planned: NOW + minutes * 60,
+    timetable: source === 'timetable',
+  });
+  const thresholds = (first, second, third) => {
+    const passages = [];
+    departureCrossings(passages, first, NOW);
+    departureCrossings(passages, second, NOW);
+    return departureCrossings(passages, third, NOW).map(({ threshold }) => threshold);
+  };
+  // The first call has fired its 5; the second one, two minutes later, has not.
+  const both = [from('timetable', 'A', 6), from('timetable', 'A', 8)];
+  const [first] = both;
+  const crossed = [{ ...first, minutes: 5 }];
+  for (const [bus, fired] of [
+    [from('feed', 'A', 8), [5]],
+    [from('feed', 'A', 6), []],
+    // Another trip at the same time was never seen above 5.
+    [from('feed', 'B', 8), []],
+  ]) {
+    assert.deepEqual(thresholds(both, crossed, [{ ...bus, minutes: 5 }]), fired, bus.passage);
+  }
+});
+
+test('the memory of a stop not read any more goes after its last passage', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW * 1000 });
+  const gladys = createFakeGladys();
+  const read = (key) =>
+    publishSceneEvents(gladys, { key, type: 'transit-stop', deviceExternalId: () => key }, key, [
+      { ...bus('A', 6), time: Math.floor(Date.now() / 1000) + 360 },
+    ]);
+  await read('removed');
+  await read('kept');
+  assert.equal(sceneMemorySize(), 2);
+  t.mock.timers.setTime((NOW + 11 * 3600) * 1000);
+  await read('kept');
+  assert.equal(sceneMemorySize(), 2);
+  t.mock.timers.setTime((NOW + 13 * 3600) * 1000);
+  await read('kept');
+  assert.equal(sceneMemorySize(), 1);
 });
 
 test('a bus is not announced again after an outage or a configuration change', async (t) => {

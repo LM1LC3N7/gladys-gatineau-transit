@@ -97,6 +97,17 @@
 ">=5.3.0"`, category `transport`.
 - **No real key**: everything was tested on stubs written from the STO
   documentation; the docs say "never tested with real STO keys".
+- **Stops always in error** (review pause r1, I1): the pause of Transitous is shared by
+  every stop, so after it the one that failed the least in a row goes first, for two
+  minutes at most (`mustYield`, src/api/http.js); a stop that has not asked for five
+  minutes (removed) is not waited for.
+- **One bus, two sources** (review pause r1, I2): the feed names a call by its trip and
+  stop_sequence, the timetable by its trip and planned time. When the API key is added or removed, a call
+  not known under its new name takes the memory of the call of the same trip planned
+  within 5 minutes (`passageOf`, src/scenes/triggers.js). The planned time of the feed
+  is `time - delay`; that the trip ids and the planned times are those of Transitous is assumed
+  (no STO key to check it).
+  Kept in memory only: a restart forgets it.
 
 ## Not verified
 

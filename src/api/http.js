@@ -154,7 +154,11 @@ function recordFailure(key, sentAt, asked, { atLeast = 1, turn } = {}) {
   // A second failure already on its way never shortens the pause asked before.
   const until = Math.max(last?.until ?? 0, clock.monotonic() + ms);
   pauses.set(key, { until, failures, order: ++events });
-  if (turn) turns.set(key, { url: turn, until, waiting: turns.get(key)?.waiting ?? new Set() });
+  if (turn) {
+    const { refused = new Map(), waiting = new Map() } = turns.get(key) ?? {};
+    refused.set(turn, (refused.get(turn) ?? 0) + 1);
+    turns.set(key, { refused, waiting, until });
+  }
   logger.warn(`${key}: failure #${failures}, paused for ${Math.round(ms / 1000)} s`);
   schedulePausesSave();
 }
@@ -177,27 +181,43 @@ function recordSuccess(key, sentAt) {
 
 /**
  * The sources read one stop per request (`takesTurns`), per source key: the
- * URL that failed last, the end of its pause, and the URLs refused during a
- * pause and not sent since.
- * @type {Map<string, { url: string, until: number, waiting: Set<string> }>}
+ * failures in a row of each URL, the end of the last pause, and the URLs not
+ * sent because of it, with the time they last asked.
+ * @type {Map<string, { refused: Map<string, number>, until: number,
+ *   waiting: Map<string, number> }>}
  */
 const turns = new Map();
 
-/** How long after its pause a stop that failed lets the others go first. */
+/** How long after a pause a stop that failed lets the others go first. */
 const YIELD_WINDOW_MS = 2 * PAUSE_MIN_MS;
 
 /**
- * Whether a stop lets the others go first: it failed last, and others were
- * refused because of it. Asked first after each pause, one stop always in
- * error would make the pause grow to 6 hours for all of them, none ever being
- * asked.
+ * How long a stop that asked during a pause is waited for: it asks again every
+ * minute (src/devices/pollSchedule.js), one removed since never does.
+ */
+const WAITING_MS = 5 * PAUSE_MIN_MS;
+
+/**
+ * Whether a stop leaves the end of a pause to another one: the one that failed
+ * the least goes first. Asked first after each pause, the stops always in error,
+ * however many, would make it grow to 6 hours for all of them, the others never
+ * being asked.
  * @param {string} key
  * @param {string} url
  */
 function mustYield(key, url) {
   const turn = turns.get(key);
-  if (turn?.url !== url || turn.waiting.size === 0) return false;
-  return clock.monotonic() - turn.until < YIELD_WINDOW_MS;
+  const now = clock.monotonic();
+  if (!turn || now - turn.until >= YIELD_WINDOW_MS) return false;
+  const failures = turn.refused.get(url) ?? 0;
+  return [...turn.waiting].some(
+    ([other, askedAt]) => now - askedAt < WAITING_MS && (turn.refused.get(other) ?? 0) < failures,
+  );
+}
+
+/** A stop that answered is not one in error any more. */
+function stopAnswered(key, turn) {
+  turns.get(key)?.refused.delete(turn);
 }
 
 /**
@@ -390,15 +410,10 @@ export async function resetPauseStore() {
  * @param {boolean} takesTurns
  */
 function refuseIfPaused(key, url, takesTurns) {
-  const left = pausedFor(url);
-  if (left > 0) {
-    const turn = turns.get(key);
-    if (takesTurns && turn && turn.url !== url) turn.waiting.add(url);
-    throw new SourcePausedError(new URL(url).host, left);
-  }
-  if (takesTurns && mustYield(key, url)) {
-    throw new SourcePausedError(new URL(url).host, PAUSE_MIN_MS);
-  }
+  const left = pausedFor(url) || (takesTurns && mustYield(key, url) ? PAUSE_MIN_MS : 0);
+  if (left === 0) return;
+  if (takesTurns) turns.get(key)?.waiting.set(url, clock.monotonic());
+  throw new SourcePausedError(new URL(url).host, left);
 }
 
 /**
@@ -440,6 +455,8 @@ export async function request(url, { headers = {}, redirect = 'follow', takesTur
     );
   } else {
     recordSuccess(key, sentAt);
+    // A good one is known once its body is read (`readBody`).
+    if (!response.ok) stopAnswered(key, turn);
   }
   responseOrigins.set(response, { key, sentAt, turn });
   return response;
@@ -459,13 +476,13 @@ export async function readBody(response, maxBytes = MAX_BODY_BYTES) {
     await response.body?.cancel().catch(() => {});
     throw new ResponseTooLargeError(maxBytes);
   }
-  if (!response.body) return new Uint8Array(0);
   const origin = responseOrigins.get(response);
   const { key, sentAt, turn } = origin ?? {};
   const chunks = [];
   let size = 0;
   try {
-    for await (const chunk of response.body) {
+    // No body (a 204): an empty one, whose origin is kept too.
+    for await (const chunk of response.body ?? []) {
       size += chunk.byteLength;
       // Throwing out of the loop cancels the stream: nothing more is read.
       if (size > maxBytes) throw new ResponseTooLargeError(maxBytes);
@@ -480,7 +497,10 @@ export async function readBody(response, maxBytes = MAX_BODY_BYTES) {
     }
     throw err;
   }
-  if (key) bodyFailures.delete(key);
+  if (key) {
+    bodyFailures.delete(key);
+    stopAnswered(key, turn);
+  }
   const body = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {

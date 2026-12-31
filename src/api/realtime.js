@@ -618,7 +618,7 @@ export async function getTripUpdates(
  * @param {{ id: string, routes: string[] }} stop
  * @param {number} nowSeconds POSIX time
  * @returns {{ route: string, headsign: string, tripId: string | undefined,
- *   passage: string | undefined,
+ *   passage: string | undefined, planned: number,
  *   directionId: number | undefined, time: number, minutes: number,
  *   delaySeconds: number | undefined, realtime: boolean }[]}
  */
@@ -665,6 +665,8 @@ export function departuresFromFeed(feed, stop, nowSeconds) {
       tripId: stopTime.tripId,
       // A loop calls twice at the stop in one trip: the rank of the stop tells which.
       passage: stopTime.tripId && `${stopTime.tripId}|${stopTime.stopSequence ?? ''}`,
+      // What the timetable, when it takes over, knows this call by.
+      planned: event.time - (event.delay ?? 0),
       directionId: stopTime.directionId,
       time: event.time,
       minutes: Math.max(0, Math.floor((event.time - nowSeconds) / 60)),

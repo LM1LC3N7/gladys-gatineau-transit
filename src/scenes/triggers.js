@@ -89,6 +89,11 @@ export function clearSceneMemory() {
   previousReadings.clear();
 }
 
+/** How many devices are remembered (tests). */
+export function sceneMemorySize() {
+  return previousReadings.size;
+}
+
 const isCount = (value) => Number.isFinite(value);
 
 /**
@@ -98,10 +103,65 @@ const isCount = (value) => Number.isFinite(value);
 const SAME_RUN_SECONDS = 12 * 60 * 60;
 
 /**
- * @typedef {{ id: string, time: number, marks: Map<number, boolean> }} Passage
- *   One call of one run at the stop. `time`: when it was first said due
- *   (POSIX seconds); `marks`: the thresholds it was seen above, true once fired
+ * The feed and the timetable plan the same call at the same time, or nearly so
+ * (a prediction without its delay); the two calls of a loop are further apart.
  */
+const SAME_CALL_SECONDS = 5 * 60;
+
+/**
+ * @typedef {{ feed?: string, timetable?: string, tripId?: string, planned: number,
+ *   time: number, marks: Map<number, boolean> }} Passage
+ *   One call of one run at the stop. `feed`, `timetable`: its name in each source;
+ *   `planned`: its planned time, `time`: when it was first said due (POSIX
+ *   seconds); `marks`: the thresholds it was seen above, true once fired
+ */
+
+/**
+ * The passage of a departure, new when never seen. When the timetable takes over
+ * from the real time, or the other way round, the same bus comes under another name:
+ * it is known by its trip and its planned time, and keeps the marks already fired.
+ * @param {Passage[]} passages updated
+ * @param {object} departure
+ * @returns {Passage}
+ */
+function passageOf(passages, departure) {
+  const source = departure.timetable ? 'timetable' : 'feed';
+  const apart = ({ planned }) => Math.abs(planned - departure.planned);
+  let passage = passages.find(
+    (known) =>
+      known[source] === departure.passage &&
+      Math.abs(known.time - departure.time) < SAME_RUN_SECONDS,
+  );
+  if (!passage) {
+    [passage] = passages
+      .filter(
+        (known) =>
+          !known[source] && known.tripId === departure.tripId && apart(known) < SAME_CALL_SECONDS,
+      )
+      .sort((a, b) => apart(a) - apart(b));
+  }
+  if (!passage) {
+    const { tripId, planned, time } = departure;
+    passage = { tripId, planned, time, marks: new Map() };
+    passages.push(passage);
+  }
+  passage[source] = departure.passage;
+  return passage;
+}
+
+/**
+ * Drop the stops without any recent passage: one removed from Gladys is not read
+ * any more, which is what empties the memory of the others.
+ * @param {number} nowSeconds POSIX time
+ */
+function forgetOldStops(nowSeconds) {
+  for (const [key, passages] of previousReadings) {
+    if (!Array.isArray(passages)) continue;
+    if (!passages.some(({ time }) => time > nowSeconds - SAME_RUN_SECONDS)) {
+      previousReadings.delete(key);
+    }
+  }
+}
 
 /**
  * The thresholds the buses of a stop just crossed.
@@ -118,7 +178,7 @@ const SAME_RUN_SECONDS = 12 * 60 * 60;
  * One missing from a read is still followed at the next one.
  *
  * @param {Passage[]} passages what is known of the passages, updated
- * @param {{ passage?: string, route: string,
+ * @param {{ passage?: string, tripId?: string, planned?: number, timetable?: boolean, route: string,
  *   time: number, minutes: number }[]} departures
  * @param {number} nowSeconds POSIX time
  * @returns {{ departure: object, threshold: number }[]}
@@ -129,14 +189,7 @@ export function departureCrossings(passages, departures, nowSeconds) {
   const crossings = [];
   for (const departure of departures) {
     if (!departure.passage) continue;
-    let passage = passages.find(
-      ({ id, time }) =>
-        id === departure.passage && Math.abs(time - departure.time) < SAME_RUN_SECONDS,
-    );
-    if (!passage) {
-      passage = { id: departure.passage, time: departure.time, marks: new Map() };
-      passages.push(passage);
-    }
+    const passage = passageOf(passages, departure);
     for (const threshold of DEPARTURE_THRESHOLDS) {
       const fired = passage.marks.get(threshold);
       if (departure.minutes > threshold) {
@@ -299,6 +352,7 @@ export async function publishSceneEvents(gladys, blueprint, name, reading, langu
   if (reading === undefined || reading === null) {
     return;
   }
+  forgetOldStops(Math.floor(Date.now() / 1000));
   // A stop remembers its passages, not its last board (`departureCrossings`).
   const isStop = blueprint.type === STOP_TYPE;
   const previous = previousReadings.get(blueprint.key) ?? (isStop ? [] : undefined);

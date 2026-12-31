@@ -673,3 +673,127 @@ test('a page in place of both files, read several times at once, is one failure'
     assert.equal(pausedFor(url), PAUSE_MIN_MS);
   }
 });
+
+// The stops always in error come first in the list.
+for (const broken of [1, 2, 3]) {
+  test(`${broken} stop(s) always in error: the others are read all the same`, async () => {
+    const codes = ['1137', '1138', '1139', '1140', '1141', '1142'];
+    const reads = Object.fromEntries(codes.map((id) => [id, []]));
+    let minute = 0;
+    globalThis.fetch = async (url) => {
+      const id = codes.find((code) => String(url).includes(code));
+      reads[id].push(minute);
+      return codes.indexOf(id) < broken ? refused(500)() : goodAnswer();
+    };
+    for (; minute < 360; minute += 1) {
+      for (const id of codes) {
+        // A good answer is asked again after two minutes, a refusal after one.
+        const last = reads[id].at(-1) ?? -2;
+        if (codes.indexOf(id) >= broken && minute - last < 2) continue;
+        await scheduledDepartures({ id, routes: [] }).catch(() => {});
+      }
+      clock.advance(60_000);
+    }
+    for (const id of codes) {
+      const gaps = reads[id].map((at, i) => at - (reads[id][i - 1] ?? 0));
+      const longest = Math.max(...gaps, 360 - reads[id].at(-1));
+      // The broken ones are still tried, in turn.
+      const most = codes.indexOf(id) < broken ? 30 : 10;
+      assert.ok(longest <= most, `${id}: ${longest} min without a read`);
+    }
+  });
+}
+
+test('a stop that answers is not one in error any more, a body that breaks off is no answer', async () => {
+  const [other] = OTHERS;
+  const send = async (stop, answer) => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return answer();
+    };
+    await scheduledDepartures(stop).catch(() => {});
+    return calls;
+  };
+  for (const [what, answer, sent] of [
+    ['an answer', goodAnswer, 1],
+    ['a 404', refused(404), 1],
+    ['a body cut', cutBody, 0],
+  ]) {
+    clearPauses();
+    // BAD fails twice, answers, then fails like the other one: once each.
+    for (let failure = 0; failure < 2; failure += 1) {
+      await send(BAD, refused(500));
+      clock.advance(pausedFor(STOP_URL));
+    }
+    await send(BAD, answer);
+    clock.advance(pausedFor(STOP_URL));
+    await send(other, refused(500));
+    clock.advance(pausedFor(STOP_URL));
+    await send(BAD, refused(500));
+    await send(other, goodAnswer);
+    clock.advance(pausedFor(STOP_URL));
+    assert.equal(await send(BAD, goodAnswer), sent, what);
+  }
+});
+
+test('a stop whose body always breaks off lets the others go first too', async () => {
+  const [other] = OTHERS;
+  let calls = 0;
+  const read = (stop, answer) => {
+    globalThis.fetch = async () => {
+      calls += 1;
+      return answer();
+    };
+    return scheduledDepartures(stop).catch(() => {});
+  };
+  for (const [stop, answer] of [
+    [BAD, cutBody],
+    [BAD, cutBody],
+    [other, refused(500)],
+  ]) {
+    await read(stop, answer);
+    if (stop === BAD) clock.advance(pausedFor(STOP_URL));
+  }
+  await read(other, goodAnswer);
+  clock.advance(pausedFor(STOP_URL));
+  assert.equal(calls, 3);
+  await read(BAD, cutBody);
+  assert.equal(calls, 3, 'it failed twice, the other one once');
+  await read(other, goodAnswer);
+  assert.equal(calls, 4);
+});
+
+test('a stop removed during a pause is waited for once, not after every pause', async () => {
+  const [removed] = OTHERS;
+  const read = () => scheduledDepartures(BAD).catch(() => {});
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return refused(500)();
+  };
+  await read();
+  await assert.rejects(scheduledDepartures(removed), /paused/);
+  clock.advance(PAUSE_MIN_MS);
+  await read();
+  assert.equal(calls, 1, 'its turn is left to it');
+  clock.advance(2 * PAUSE_MIN_MS);
+  await read();
+  assert.equal(calls, 2);
+  clock.advance(2 * PAUSE_MIN_MS);
+  await read();
+  assert.equal(calls, 3, 'gone for five minutes');
+});
+
+test('answers without a body that come together are one failure', async () => {
+  const noBody = () => new Response(null, { status: 204 });
+  const waiting = heldFetch();
+  const reads = Array.from({ length: 5 }, () => request(TRIPS).then(readBody));
+  await nextTurn();
+  for (const settle of waiting) settle(noBody());
+  for (const body of await Promise.all(reads)) {
+    assert.equal(body.length, 0);
+    recordBadAnswer(TRIPS, body);
+  }
+  assert.equal(pausedFor(TRIPS), PAUSE_MIN_MS);
+});
