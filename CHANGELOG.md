@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-31
+
 ### Fixed
 
 - A stop the STO no longer serves said "No upcoming departure". The device, the dashboard card and the
@@ -104,7 +106,8 @@ the notes of the version's GitHub Release.
   or number, in the stop list shipped with the image.
 - Dashboard widgets, scene triggers and scene actions.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/LM1LC3N7/gladys-gatineau-transit/compare/v0.1.2...v0.1.3
