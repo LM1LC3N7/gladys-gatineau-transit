@@ -15,7 +15,7 @@ import {
   tidyHeadsign,
   TransitousError,
 } from '../src/api/transitous.js';
-import { distanceMeters } from '../src/api/stops.js';
+import { distanceMeters, stopByCode } from '../src/api/stops.js';
 import { stopTimesPayload } from './helpers/fixtures.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
 
@@ -175,4 +175,43 @@ test('the stop description ages on the monotonic clock, never on the wall clock'
   assert.equal(calls.length, 2);
   await describeStop('2051', { mono: 4_000_000 + 2000 });
   assert.equal(calls.length, 2);
+});
+
+/**
+ * Transitous at a crossing: it answers for the stops around too, soonest first and
+ * `n` at most, unless asked for this stop only (as measured on 2026-12-31).
+ */
+const crossing = (own) => (href) => {
+  const query = new URL(href).searchParams;
+  const alone = query.get('radius') === '1' && query.get('exactRadius') === 'true';
+  const busy = Array.from({ length: 30 }, (_, i) => ({ minutes: 1 + 3 * i, stopId: 'busy' }));
+  const listed = [...own, ...(alone ? [] : busy)].sort((a, b) => a.minutes - b.minutes);
+  return stopTimesPayload(NOW, listed.slice(0, Number(query.get('n'))));
+};
+
+test('a quiet stop next to a busy one shows its own departures, in one request', async () => {
+  // Labrosse / A.-Gibeault, next to a busy crossing.
+  const own = [{ minutes: 125, stopId: stopByCode('4405').query[0] }];
+  const calls = stubFetch({ '/v5/stoptimes': crossing(own) });
+  assert.equal((await stopTimes('4405')).length, 1);
+  assert.equal(calls.length, 1);
+  assert.notEqual(formatRoutes(await describeStop('4405')), '');
+});
+
+test('a station is asked with its platforms, a code of several poles pole by pole', async () => {
+  const stop = stopByCode('4405');
+  const { ids, query } = stop;
+  const calls = stubFetch({ '/v5/stoptimes': crossing([]) });
+  const alone = () =>
+    calls.splice(0).map(({ url }) => new URL(url).searchParams.get('exactRadius') === 'true');
+  try {
+    stop.ids = [...ids, 'platform'];
+    await stopTimes('4405');
+    assert.deepEqual(alone(), [false]);
+    stop.query = [...query, 'platform'];
+    await stopTimes('4405');
+    assert.deepEqual(alone(), [true, true]);
+  } finally {
+    Object.assign(stop, { ids, query });
+  }
 });

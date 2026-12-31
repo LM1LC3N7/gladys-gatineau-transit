@@ -10,6 +10,14 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Without an STO key, a quiet stop next to a busy one could say "no departure" (999), or miss departures:
+  Transitous also answered for the stops around it, whose buses filled the list. Only the stop
+  itself is asked now, for instance 1136 (Vanier/de Francfort) and 2039 (Cegep Gabrielle-Roy). The
+  routes shown with a suggested stop no longer miss some for the same reason. The number of requests does not
+  change.
+
 ## [0.1.4] - 2026-12-31
 
 ### Fixed
