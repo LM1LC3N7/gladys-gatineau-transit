@@ -302,7 +302,7 @@ test('a line that changes during an outage is announced once, at the first good 
 });
 
 /** A bus due in so many minutes. */
-function busIn(minutes) {
+function busIn(minutes, stopId = '2051') {
   const now = Math.floor(Date.now() / 1000);
   return encodeFeed({
     timestamp: now,
@@ -310,7 +310,7 @@ function busIn(minutes) {
       {
         tripUpdate: {
           trip: { tripId: 'T1', routeId: '20' },
-          stopTimeUpdates: [{ stopId: '2051', departure: { time: now + minutes * 60 + 5 } }],
+          stopTimeUpdates: [{ stopId, departure: { time: now + minutes * 60 + 5 } }],
         },
       },
     ],
@@ -385,4 +385,59 @@ test('a removed stop is no outage, however long', async () => {
   }
   assert.equal(lastText(gladys, `${id}:departures`), 'Arrêt plus desservi');
   assert.deepEqual(outageOf([id]).keys, []);
+});
+
+const thresholdsOf = (gladys) => gladys.sceneEvents.map(({ data }) => data.threshold);
+
+test('a bus gone during a failure is not announced when the source is back', async () => {
+  for (const failures of [1, 3]) {
+    clearSceneMemory();
+    clearOutages();
+    const gladys = createdGladys();
+    await readStop(gladys, busIn(3));
+    for (let i = 0; i < failures; i += 1) await readStop(gladys, DOWN);
+    // Still on the board for two reads after it left.
+    assert.equal(await readStop(gladys, busIn(-0.2)), 'ok');
+    assert.equal(await readStop(gladys, busIn(-0.3)), 'ok');
+    assert.deepEqual(thresholdsOf(gladys), [], `${failures} failures`);
+    // A new estimate: it has not left after all.
+    await readStop(gladys, busIn(0.5));
+    assert.deepEqual(thresholdsOf(gladys), ['1', '2'], `${failures} failures`);
+  }
+});
+
+test('a bus due now, or seen again since the failure, is still announced', async () => {
+  for (const boards of [[0], [3, -0.2]]) {
+    clearSceneMemory();
+    const gladys = createdGladys();
+    await readStop(gladys, busIn(3));
+    await readStop(gladys, DOWN);
+    for (const minutes of boards) assert.equal(await readStop(gladys, busIn(minutes)), 'ok');
+    assert.deepEqual(thresholdsOf(gladys), ['1', '2'], `${boards}`);
+  }
+});
+
+test('a bus gone while Gladys refused the states is not announced', async () => {
+  const gladys = createdGladys();
+  const accept = gladys.publishStates;
+  await readStop(gladys, busIn(3));
+  gladys.publishStates = async () => {
+    throw new Error('Gladys is restarting');
+  };
+  assert.ok((await readStop(gladys, busIn(2))) instanceof PublishError);
+  gladys.publishStates = accept;
+  assert.equal(await readStop(gladys, busIn(-0.2)), 'ok');
+  assert.deepEqual(thresholdsOf(gladys), []);
+});
+
+test('a bus gone while its stop was said no longer served is not announced', async () => {
+  const settings = keyedConfig({ stops: '2662', language: 'fr', max_departures: 1 });
+  const id = 'transit-stop:2662';
+  const gladys = createdGladys();
+  await readStop(gladys, busIn(3, '2662'), id, settings);
+  // The feed without this stop.
+  assert.equal(await readStop(gladys, busIn(3), id, settings), 'ok');
+  assert.equal(lastText(gladys, `${id}:departures`), 'Arrêt plus desservi');
+  assert.equal(await readStop(gladys, busIn(-0.2, '2662'), id, settings), 'ok');
+  assert.deepEqual(thresholdsOf(gladys), []);
 });

@@ -79,6 +79,17 @@ export function forgetSceneReading(key) {
   }
 }
 
+/**
+ * A read of one device failed: a bus it would have shown then gone is not announced
+ * at the next good reads, when it is on the board for a few seconds more.
+ * @param {string} key the blueprint key
+ */
+export function missSceneReading(key) {
+  const previous = previousReadings.get(key);
+  if (!Array.isArray(previous)) return;
+  for (const passage of previous) passage.missed = true;
+}
+
 /** Forget the previous reading of every device (configuration change). */
 export function forgetSceneReadings() {
   for (const key of [...previousReadings.keys()]) forgetSceneReading(key);
@@ -110,7 +121,7 @@ const SAME_CALL_SECONDS = 5 * 60;
 
 /**
  * @typedef {{ feed?: string, timetable?: string, tripId?: string, planned: number,
- *   time: number, marks: Map<number, boolean> }} Passage
+ *   time: number, marks: Map<number, boolean>, missed?: boolean }} Passage
  *   One call of one run at the stop. `feed`, `timetable`: its name in each source;
  *   `planned`: its planned time, `time`: when it was first said due (POSIX
  *   seconds); `marks`: the thresholds it was seen above, true once fired
@@ -190,6 +201,10 @@ export function departureCrossings(passages, departures, nowSeconds) {
   for (const departure of departures) {
     if (!departure.passage) continue;
     const passage = passageOf(passages, departure);
+    // It left while the reads were failing: too late for any mark, unless a later
+    // estimate says that it is still to come.
+    if (passage.missed && departure.time < nowSeconds) continue;
+    passage.missed = false;
     for (const threshold of DEPARTURE_THRESHOLDS) {
       const fired = passage.marks.get(threshold);
       if (departure.minutes > threshold) {
