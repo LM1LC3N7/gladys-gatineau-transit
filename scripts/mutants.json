@@ -370,5 +370,83 @@
     "file": "src/api/lines.js",
     "from": "recordBadAnswer(url, buffer);",
     "to": "recordBadAnswer(url);"
+  },
+  {
+    "name": "a threshold fires again when the estimate goes back",
+    "file": "src/scenes/triggers.js",
+    "from": "passage.marks.set(threshold, fired ?? false);",
+    "to": "passage.marks.set(threshold, false);"
+  },
+  {
+    "name": "a threshold fired is not remembered",
+    "file": "src/scenes/triggers.js",
+    "from": "        passage.marks.set(threshold, true);\n",
+    "to": ""
+  },
+  {
+    "name": "a bus that appears close by fires",
+    "file": "src/scenes/triggers.js",
+    "from": "} else if (fired === false) {",
+    "to": "} else if (!fired) {"
+  },
+  {
+    "name": "the passages are kept without end",
+    "file": "src/scenes/triggers.js",
+    "from": "time > nowSeconds - SAME_RUN_SECONDS",
+    "to": "true"
+  },
+  {
+    "name": "the bus of tomorrow taken for today's",
+    "file": "src/scenes/triggers.js",
+    "from": "Math.abs(time - departure.time) < SAME_RUN_SECONDS",
+    "to": "true"
+  },
+  {
+    "name": "a departure without a trip is followed",
+    "file": "src/scenes/triggers.js",
+    "from": "    if (!departure.passage) continue;\n",
+    "to": ""
+  },
+  {
+    "name": "an outage forgets the thresholds fired",
+    "file": "src/scenes/triggers.js",
+    "from": "if (!fired) marks.delete(threshold)",
+    "to": "marks.delete(threshold)"
+  },
+  {
+    "name": "an outage keeps the thresholds seen above",
+    "file": "src/scenes/triggers.js",
+    "from": "if (!fired) marks.delete(threshold)",
+    "to": "if (false) marks.delete(threshold)"
+  },
+  {
+    "name": "a bike station keeps its reading in an outage",
+    "file": "src/scenes/triggers.js",
+    "from": "    previousReadings.delete(key);\n",
+    "to": ""
+  },
+  {
+    "name": "a changed configuration forgets the buses announced",
+    "file": "src/app.js",
+    "from": "import { forgetSceneReadings } from",
+    "to": "import { clearSceneMemory as forgetSceneReadings } from"
+  },
+  {
+    "name": "the calls of a loop of the timetable are one",
+    "file": "src/api/transitous.js",
+    "from": "`${gtfsId(entry.tripId)}|${Number.isFinite(scheduled) ? scheduled : at}`",
+    "to": "gtfsId(entry.tripId)"
+  },
+  {
+    "name": "a late bus of the timetable changes passage",
+    "file": "src/api/transitous.js",
+    "from": "Number.isFinite(scheduled) ? scheduled : at}",
+    "to": "at}"
+  },
+  {
+    "name": "the calls of a loop in real time are one",
+    "file": "src/api/realtime.js",
+    "from": "`${stopTime.tripId}|${stopTime.stopSequence ?? ''}`",
+    "to": "stopTime.tripId"
   }
 ]

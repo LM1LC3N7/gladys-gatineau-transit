@@ -20,7 +20,7 @@ import { clearPollSchedule } from '../src/devices/pollSchedule.js';
 import { clearStateCache } from '../src/devices/stateCache.js';
 import { clearReadings } from '../src/devices/readings.js';
 import { clearOutages, setOutageListener } from '../src/devices/outage.js';
-import { clearSceneMemory } from '../src/scenes/triggers.js';
+import { clearSceneMemory, publishSceneEvents } from '../src/scenes/triggers.js';
 import { clearRealtimeCache } from '../src/api/realtime.js';
 import { clearSuggestions } from '../src/devices/suggestions.js';
 
@@ -273,4 +273,30 @@ test('a refresh tick finding the previous one still running reads nothing', asyn
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('a changed configuration forgets the readings, not the buses already announced', async () => {
+  const gladys = wiredGladys();
+  feeds();
+  createApp({ gladys, logger: silent, pauses: pauses(), timers: manualTimers() });
+  await gladys.handlers.configUpdated(RAW_CONFIG);
+  const blueprint = { key: 'stop', type: 'transit-stop', deviceExternalId: () => 'stop' };
+  const events = [];
+  const scenes = { publishSceneEvent: async (key, data) => events.push(data.threshold) };
+  const read = (minutes) => {
+    const time = Date.now() / 1000 + minutes * 60;
+    return publishSceneEvents(scenes, blueprint, 'Stop', [
+      { passage: 'A', route: '1', minutes, time },
+    ]);
+  };
+  await read(6);
+  await read(4);
+  assert.deepEqual(events, ['5']);
+  await read(6);
+  await gladys.handlers.configUpdated({ ...RAW_CONFIG, max_departures: 2 });
+  await read(2);
+  assert.deepEqual(events, ['5'], 'nothing to compare the first reading with');
+  await read(6);
+  await read(4);
+  assert.deepEqual(events, ['5']);
 });
