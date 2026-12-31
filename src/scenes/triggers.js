@@ -207,8 +207,8 @@ export function departureCrossings(passages, departures, nowSeconds) {
  * The line events between two reads: one per line whose status changed.
  *
  * "Unknown" is a hole in the feed, not a status: a line going from disrupted
- * to unknown has not been restored, and one going from unknown to normal was
- * never down.
+ * to unknown has not been restored, and one never known before is not news. Across
+ * the hole, a line is compared with its last known status (`lastKnownLines`).
  *
  * @param {{ lines: { id: string, status: string }[] }} previous
  * @param {{ lines: { id: string, status: string, message: string }[] }} current
@@ -340,6 +340,21 @@ export function sceneEventsBetween(
 }
 
 /**
+ * The line status to compare the next one with: a line now unknown (the alerts are
+ * too old) keeps the status it had, which it may have left meanwhile.
+ * @param {{ lines: { id: string, status: string }[] } | undefined} previous
+ * @param {{ lines: { id: string, status: string }[] }} current
+ */
+function lastKnownLines(previous, current) {
+  const before = new Map((previous?.lines ?? []).map((line) => [line.id, line]));
+  return {
+    lines: current.lines.map((line) =>
+      line.status === LINE_STATUS.UNKNOWN ? (before.get(line.id) ?? line) : line,
+    ),
+  };
+}
+
+/**
  * Remember a fresh reading of a device and fire the scene events it produced.
  *
  * @param {object} gladys
@@ -356,7 +371,11 @@ export async function publishSceneEvents(gladys, blueprint, name, reading, langu
   // A stop remembers its passages, not its last board (`departureCrossings`).
   const isStop = blueprint.type === STOP_TYPE;
   const previous = previousReadings.get(blueprint.key) ?? (isStop ? [] : undefined);
-  previousReadings.set(blueprint.key, isStop ? previous : reading);
+  const lines = blueprint.type === LINES_TYPE;
+  previousReadings.set(
+    blueprint.key,
+    isStop ? previous : lines ? lastKnownLines(previous, reading) : reading,
+  );
   if (previous === undefined) {
     return;
   }

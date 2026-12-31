@@ -21,6 +21,13 @@ the notes of the version's GitHub Release.
   and in the text of the scene action, a wait of more than 120 minutes now reads in hours ("~7 h"), and
   from 48 hours in days ("~3 d", « ~3 j » in French). The minutes of the devices and of the scenes stay
   in minutes.
+- A short failure of the STO no longer empties the devices nor loses events. They show 999 or "Unknown"
+  after about 3 minutes, three failed reads in a row at least; it was after three failed reads, one minute
+  when the refresh interval is 30 seconds. "Departure approaching" forgets the thresholds crossed
+  meanwhile only after 5 minutes without a good read.
+- "Line status changed" starts, once, for a line that went down or came back while the STO was not
+  answering, or while its alerts were too old, at the first good read. Such an event was lost.
+- Gladys refusing the values for a moment (a restart) is no longer said to be a failure of the STO.
 
 ### Changed
 

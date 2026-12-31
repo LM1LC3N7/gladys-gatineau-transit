@@ -109,14 +109,17 @@ Le fichier des trajets est lu une fois par rafraîchissement pour tous les
 arrêts : en cas d'échec, tous les arrêts partagent cet échec jusqu'au
 rafraîchissement suivant. Quand un serveur de la STO répond par une erreur
 (HTTP 429, 5xx, ou toute autre erreur qu'il ne décrit pas, comme 404 ou une
-redirection), par une page au lieu du fichier, ou ne répond pas,
-l'intégration laisse ce fichier tranquille une minute, puis 2, 4…
-jusqu'à 6 heures, ou plus si le serveur le demande (`Retry-After`, plafonné à
-6 heures). Cette pause survit à un redémarrage. Une lecture en échec ne change
-rien sur les appareils ; après 3 lectures en échec d'affilée (ou 5 minutes),
+redirection), par une page au lieu du fichier, ou ne répond pas, l'intégration
+laisse ce fichier tranquille une minute, puis 2, 4… jusqu'à 6 heures, ou plus
+si le serveur le demande (`Retry-After`, plafonné à 6 heures). Cette pause
+survit à un redémarrage. Une lecture en échec ne change rien sur les
+appareils ; après environ 3 minutes (3 lectures en échec d'affilée au moins),
 ils affichent 999 et une ligne vide (arrêts), `Inconnu` (lignes Rapibus) et
 « Pas de données pour l'instant » dans le résumé, et la ligne d'état dit
-pourquoi, jusqu'à la prochaine bonne lecture.
+pourquoi, jusqu'à la prochaine bonne lecture. Une ligne perturbée ou rétablie
+entre-temps lance ses scènes, une fois, à la première bonne lecture. Au-delà
+de 5 minutes, « Passage imminent » n'annonce pas en retard les seuils franchis
+entre-temps.
 
 ## Surveiller d'autres arrêts (travail, école…)
 

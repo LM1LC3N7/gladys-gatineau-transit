@@ -392,8 +392,8 @@
   {
     "name": "the passages are kept without end",
     "file": "src/scenes/triggers.js",
-    "from": "time > nowSeconds - SAME_RUN_SECONDS",
-    "to": "true"
+    "from": "({ time }) => time > nowSeconds - SAME_RUN_SECONDS);\n  passages",
+    "to": "() => true);\n  passages"
   },
   {
     "name": "the bus of tomorrow taken for today's",
@@ -422,8 +422,8 @@
   {
     "name": "a bike station keeps its reading in an outage",
     "file": "src/scenes/triggers.js",
-    "from": "    previousReadings.delete(key);\n",
-    "to": ""
+    "from": "  if (!Array.isArray(previous)) {\n    previousReadings.delete(key);\n",
+    "to": "  if (!Array.isArray(previous)) {\n"
   },
   {
     "name": "a changed configuration forgets the buses announced",
@@ -874,5 +874,125 @@
     "file": "src/widgets/index.js",
     "from": "en === fr ? en : { en, fr }",
     "to": "en"
+  },
+  {
+    "name": "three failures are an outage however short",
+    "file": "src/devices/outage.js",
+    "from": " && lasted >= OUTAGE_AFTER_MS",
+    "to": ""
+  },
+  {
+    "name": "time alone is an outage",
+    "file": "src/devices/outage.js",
+    "from": "entry.failures >= OUTAGE_AFTER_FAILURES && ",
+    "to": ""
+  },
+  {
+    "name": "an outage takes a fourth failure",
+    "file": "src/devices/outage.js",
+    "from": "entry.failures >= OUTAGE_AFTER_FAILURES",
+    "to": "entry.failures > OUTAGE_AFTER_FAILURES"
+  },
+  {
+    "name": "an outage starts at every failure",
+    "file": "src/devices/outage.js",
+    "from": "!entry.inOutage && ",
+    "to": ""
+  },
+  {
+    "name": "an outage one millisecond late",
+    "file": "src/devices/outage.js",
+    "from": "lasted >= OUTAGE_AFTER_MS",
+    "to": "lasted > OUTAGE_AFTER_MS"
+  },
+  {
+    "name": "a long outage one millisecond late",
+    "file": "src/devices/outage.js",
+    "from": "lasted >= LONG_FAILURE_MS",
+    "to": "lasted > LONG_FAILURE_MS"
+  },
+  {
+    "name": "a long failure without an outage is long",
+    "file": "src/devices/outage.js",
+    "from": "entry.inOutage && lasted >= LONG",
+    "to": "lasted >= LONG"
+  },
+  {
+    "name": "the status line is not told of an outage",
+    "file": "src/devices/outage.js",
+    "from": "    entry.inOutage = true;\n    notify();",
+    "to": "    entry.inOutage = true;"
+  },
+  {
+    "name": "an outage every 30 s takes 2 minutes",
+    "file": "src/devices/outage.js",
+    "from": "OUTAGE_AFTER_MS = 170_000",
+    "to": "OUTAGE_AFTER_MS = 120_000"
+  },
+  {
+    "name": "unknown states before the outage",
+    "file": "src/devices/index.js",
+    "from": "  if (!inOutage) return;\n",
+    "to": ""
+  },
+  {
+    "name": "unknown states said once, taken or not",
+    "file": "src/devices/index.js",
+    "from": "if (!inOutage) return;",
+    "to": "if (!entered) return;"
+  },
+  {
+    "name": "a long outage keeps the thresholds",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type",
+    "to": "if (false && blueprint.type"
+  },
+  {
+    "name": "any outage forgets the thresholds",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type",
+    "to": "if (blueprint.type"
+  },
+  {
+    "name": "Gladys refusing is an outage",
+    "file": "src/devices/index.js",
+    "from": "err instanceof PublishError",
+    "to": "false"
+  },
+  {
+    "name": "Gladys refusing leaves the outage open",
+    "file": "src/devices/index.js",
+    "from": "if (err instanceof PublishError) recordReadSuccess(blueprint.key);",
+    "to": "if (err instanceof PublishError);"
+  },
+  {
+    "name": "a refusal of Gladys is a failed read",
+    "file": "src/devices/publish.js",
+    "from": "throw new PublishError(err);",
+    "to": "throw err;"
+  },
+  {
+    "name": "a refusal of Gladys has no reason",
+    "file": "src/devices/publish.js",
+    "from": "super(cause.message, { cause });",
+    "to": "super('refused', { cause });"
+  },
+  {
+    "name": "a long outage forgets the lines",
+    "file": "src/devices/index.js",
+    "from": "long && blueprint.type === STOP_TYPE",
+    "to": "long"
+  },
+  {
+    "name": "an unknown line forgets its status",
+    "file": "src/scenes/triggers.js",
+    "from": "lines ? lastKnownLines(previous, reading) : reading",
+    "to": "reading"
+  },
+  {
+    "name": "a line keeps its first status for ever",
+    "file": "src/scenes/triggers.js",
+    "from": "line.status === LINE_STATUS.UNKNOWN ? (before.get(line.id) ?? line) : line",
+    "to": "before.get(line.id) ?? line"
   }
 ]

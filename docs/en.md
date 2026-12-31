@@ -97,12 +97,15 @@ The trip file is read once per refresh for every stop: when it fails, every
 stop shares that failure until the next refresh. When an STO server answers
 with an error (HTTP 429, 5xx, or any other error it does not describe, such as
 404 or a redirection), with a page instead of the file, or does not answer,
-the integration leaves that file alone for a minute, then 2, 4… up to 6
-hours, or longer if the server asks for it (`Retry-After`, capped at 6
-hours). This pause survives a restart. One failed read changes nothing on the
-devices; after 3 failed reads in a row (or 5 minutes), they show 999 and an
+the integration leaves that file alone for a minute, then 2, 4… up to 6 hours,
+or longer if the server asks for it (`Retry-After`, capped at 6 hours). This
+pause survives a restart. One failed read changes nothing on the devices;
+after about 3 minutes (3 failed reads in a row at least), they show 999 and an
 empty route (stops), `Unknown` (Rapibus lines) and “No data right now” in the
-summary, and the status line says why, until the next good read.
+summary, and the status line says why, until the next good read. A line
+disrupted or restored meanwhile starts its scenes, once, at the first good
+read. Beyond 5 minutes, "Departure approaching" does not announce late the
+thresholds crossed meanwhile.
 
 ## Watching other stops (work, school…)
 

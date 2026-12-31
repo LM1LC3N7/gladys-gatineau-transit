@@ -97,7 +97,7 @@ src/devices/stateCache.js     drops the states that did not move since the last 
 src/devices/publish.js        publishes only to the features the created device has
 src/devices/readings.js       last reading per device, shared with the widgets
 src/devices/refreshLoop.js    the container's own ticker over the created devices
-src/devices/outage.js         reads failing in a row: unknown states once, status line
+src/devices/outage.js         reads failing in a row, for 3 min: unknown states, status line
 src/scenes/triggers.js        scene events, computed between two polls of a device
 src/scenes/actions.js         scene actions: a fresh read handed to the scene
 src/widgets/index.js          dashboard widgets
@@ -155,6 +155,10 @@ cards.
 - "Departure approaching" fires once per passage (`passage` of a departure: its
   trip and its call at the stop) and threshold; the thresholds fired survive
   an outage and a configuration change (`forgetSceneReading`), not a restart.
+- A hole in the reads (`src/devices/outage.js`): an outage is 3 failures and 170 s; the thresholds
+  not fired yet are forgotten after 5 min only. A line now unknown keeps its last known status
+  (`lastKnownLines`), so its change is announced at the first good read. Gladys refusing the
+  states (`PublishError`) is not an outage.
 
 ## Conventions
 
